@@ -285,7 +285,7 @@ function getCachedMediaScan(basePath, extensions, cacheKey) {
  * ANALOGARCHIVE INTEGRATION NOTE:
  * This scanning feature is designed for stuffedanimalwar + analogarchive deployments
  * where both services run on the same server and share filesystem access.
- * - photosScanPath/videosScanPath: filesystem path to scan (e.g., /home/jaemzware/analogarchive/music/)
+ * - photosScanPath/videosScanPath: filesystem path to scan (e.g., /home/jaemzware/analogarchivejs/music/)
  * - photospath/videospath: URL where files are served (e.g., https://analogarchive.com/analog/music/)
  *
  * @param {Object} mediaObject - The media object from config

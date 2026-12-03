@@ -88,6 +88,9 @@ Flash Raspberry Pi OS Lite (32-bit) to your SD card using Raspberry Pi Imager.
 - **Username:** `jaemzware` (CRITICAL - scripts expect this exact username)
 - **Password:** Set your own password
 - **Configure wireless LAN:** **CHECK** and enter your WiFi credentials (temporary, for initial setup only)
+  - The Pi Zero 2 W only supports **2.4 GHz** WiFi — it cannot join a 5 GHz-only network
+  - This network **must have internet access** during setup — the installer needs it to `apt install` packages and `git clone` the repositories. Once installed, StuffedAnimalWar runs without any internet connection.
+- **Wireless LAN country:** **SET** to your country code (e.g. `US`) — REQUIRED. If left blank, WiFi stays blocked on boot and the Pi will not join your network. (Depending on Imager version, this is in the WiFi section or under Localisation settings.)
 - **Enable SSH:** **CHECK** (required for initial setup)
 - **Enable telemetry:** **UNCHECK** (optional, for privacy)
 
@@ -103,6 +106,33 @@ ssh jaemzware@stuffedanimalwar.local
 
 Use the password you set in the Raspberry Pi Imager settings.
 
+**Pi didn't join your network?** Connect a monitor and keyboard, log in, and check:
+
+```bash
+rfkill list              # "Soft blocked: yes" on wlan = WLAN country not set
+nmcli device status      # is wlan0 connected?
+```
+
+If the WLAN country wasn't set, fix it without re-flashing:
+
+```bash
+sudo raspi-config nonint do_wifi_country US   # use your country code
+sudo rfkill unblock wifi
+sudo reboot
+```
+
+If it still doesn't connect, join manually: `sudo nmcli device wifi connect "YourSSID" password "YourPassword"`
+
+**Joined a network without internet access?** Switch to one that has it (required for setup) and remove the wrong one so it doesn't reconnect:
+
+```bash
+sudo nmcli device wifi connect "GoodSSID" password "YourPassword"
+sudo nmcli connection delete "WrongSSID"
+ping -c 3 8.8.8.8        # confirm internet access
+```
+
+**macOS: `ssh: connect to host stuffedanimalwar.local port 22: Undefined error: 0`?** macOS is blocking your terminal app from the local network. Go to **System Settings → Privacy & Security → Local Network**, enable the app you're running `ssh` from (Terminal, iTerm, WebStorm, VS Code, etc.), then quit and reopen it.
+
 ### 3. Install Git and Clone Repositories
 
 ```bash
@@ -116,12 +146,10 @@ cd /home/jaemzware
 git clone https://github.com/jaemzware/stuffedanimalwar.git
 
 # Clone AnalogArchive (optional, for audio streaming)
-git clone https://github.com/jaemzware/analogarchivejs.git analogarchive
+git clone https://github.com/jaemzware/analogarchivejs.git
 
 cd stuffedanimalwar
 ```
-
-**Note:** The AnalogArchive repository is cloned as `analogarchive` (not `analogarchivejs`) to match the expected directory structure.
 
 ### 4. Configure Environment Variables
 
@@ -134,7 +162,7 @@ cp .env.example .env
 # Edit if needed (defaults should work for Pi setup)
 
 # AnalogArchive
-cd /home/jaemzware/analogarchive
+cd /home/jaemzware/analogarchivejs
 cp .env.example .env
 # Edit B2 credentials if you want cloud storage (optional)
 ```
@@ -153,11 +181,11 @@ If you're using AnalogArchive, create a music directory and add MP3 files:
 
 ```bash
 # Create music directory
-mkdir -p /home/jaemzware/analogarchive/music
+mkdir -p /home/jaemzware/analogarchivejs/music
 
 # Copy MP3 files to the music directory
 # You can do this via SCP from your computer:
-# scp /path/to/your/songs/*.mp3 jaemzware@stuffedanimalwar.local:/home/jaemzware/analogarchive/music/
+# scp /path/to/your/songs/*.mp3 jaemzware@stuffedanimalwar.local:/home/jaemzware/analogarchivejs/music/
 ```
 
 **Note:** AnalogArchive requires at least one MP3 file in the `/music` directory to function properly.
@@ -379,7 +407,7 @@ https://localhost:55556/testroomcamera?autostart=true&name=Test
 │   ├── wifi-credentials.json             # Saved WiFi credentials (created via /setup)
 │   └── index.js                          # Main application
 ├── camera-autostart.conf                 # Camera autostart configuration (edit this)
-└── analogarchive/                        # Optional: AnalogArchive audio streaming
+└── analogarchivejs/                      # Optional: AnalogArchive audio streaming
     ├── music/                            # Music files directory
     └── index.js
 ```

@@ -13,7 +13,7 @@ set -e  # Exit on error
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SAW_DIR="/home/jaemzware/stuffedanimalwar"
-AA_DIR="/home/jaemzware/analogarchive"
+AA_DIR="/home/jaemzware/analogarchivejs"
 
 # Optional WiFi credentials can be passed as arguments
 WIFI_SSID="${1:-}"

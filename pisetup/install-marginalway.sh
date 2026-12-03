@@ -28,14 +28,7 @@ if [[ ! "$HOSTNAME" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$ ]]; then
     exit 1
 fi
 
-# Detect AnalogArchive directory (could be analogarchive or analogarchivejs)
-if [ -d "/home/jaemzware/analogarchivejs" ]; then
-    AA_DIR="/home/jaemzware/analogarchivejs"
-elif [ -d "/home/jaemzware/analogarchive" ]; then
-    AA_DIR="/home/jaemzware/analogarchive"
-else
-    AA_DIR=""
-fi
+AA_DIR="/home/jaemzware/analogarchivejs"
 
 # Detect Pi model - no external dependencies
 detect_pi_model() {
@@ -147,7 +140,7 @@ if [ -n "$AA_DIR" ] && [ -d "$AA_DIR" ]; then
     sudo -u jaemzware npm install
     echo "AnalogArchive dependencies installed at: $AA_DIR"
 else
-    echo "AnalogArchive not found at /home/jaemzware/analogarchivejs or /home/jaemzware/analogarchive, skipping"
+    echo "AnalogArchive not found at $AA_DIR, skipping"
 fi
 
 echo "[7/12] Stopping conflicting services..."
