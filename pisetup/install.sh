@@ -13,7 +13,7 @@ set -e  # Exit on error
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SAW_DIR="/home/jaemzware/stuffedanimalwar"
-AA_DIR="/home/jaemzware/analogarchive"
+AA_DIR="/home/jaemzware/analogarchivejs"
 
 # Optional WiFi credentials can be passed as arguments
 WIFI_SSID="${1:-}"
@@ -49,6 +49,14 @@ echo ""
 # Check if running as root
 if [ "$EUID" -ne 0 ]; then
     echo "Please run with sudo: sudo ./install.sh [wifi_ssid] [wifi_password]"
+    exit 1
+fi
+
+# Require a 64-bit OS: Node.js 24+ has no 32-bit ARM builds (NodeSource or nodejs.org)
+ARCH=$(dpkg --print-architecture)
+if [ "$ARCH" != "arm64" ] && [ "$ARCH" != "amd64" ]; then
+    echo "ERROR: $ARCH (32-bit) OS detected. Node.js no longer ships 32-bit ARM builds."
+    echo "Re-flash the SD card with Raspberry Pi OS Lite (64-bit) and run this installer again."
     exit 1
 fi
 
@@ -109,7 +117,8 @@ systemctl restart smbd
 
 echo "[4/12] Installing Node.js..."
 if ! command -v node &> /dev/null; then
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+    NODE_MAJOR=24
+    curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash -
     apt install -y nodejs
     echo "Node.js $(node --version) installed"
 else
