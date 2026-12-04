@@ -27,7 +27,7 @@ The Pi automatically falls back to AP mode if it can't connect to your saved WiF
 
 **Choose your installation path:**
 
-- **Pi Zero 2 W with Raspberry Pi OS Lite (32-bit)**: Follow the standard installation below
+- **Pi Zero 2 W with Raspberry Pi OS Lite (64-bit)**: Follow the standard installation below
 - **Pi 5 with hostname `marginalway` and full Raspberry Pi OS (64-bit)**: Use `install-marginalway.sh` (see Alternative Installation below)
 
 ---
@@ -80,10 +80,12 @@ After installation, the Pi will boot into AP mode. Connect to **StuffedAnimalWAP
 
 ### 1. Prepare SD Card
 
-Flash Raspberry Pi OS Lite (32-bit) to your SD card using Raspberry Pi Imager.
+Flash Raspberry Pi OS Lite (64-bit) to your SD card using Raspberry Pi Imager.
+
+**Use the 64-bit version.** Node.js no longer provides 32-bit ARM builds, and the installer stops with an error on a 32-bit OS.
 
 **Important Imager Settings:**
-- **OS:** Raspberry Pi OS Lite (32-bit)
+- **OS:** Raspberry Pi OS Lite (64-bit)
 - **Hostname:** `stuffedanimalwar` (without .local)
 - **Username:** `jaemzware` (CRITICAL - scripts expect this exact username)
 - **Password:** Set your own password
