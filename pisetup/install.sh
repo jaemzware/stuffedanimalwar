@@ -109,8 +109,15 @@ systemctl restart smbd
 
 echo "[4/12] Installing Node.js..."
 if ! command -v node &> /dev/null; then
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-    apt install -y nodejs
+    ARCH=$(dpkg --print-architecture)
+    if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "amd64" ]; then
+        curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+        apt install -y nodejs
+    else
+        # NodeSource no longer supports 32-bit (armhf); use Debian's packaged Node.js
+        echo "  - $ARCH detected, installing Node.js from Raspberry Pi OS repositories"
+        apt install -y nodejs npm
+    fi
     echo "Node.js $(node --version) installed"
 else
     echo "Node.js $(node --version) already installed"
