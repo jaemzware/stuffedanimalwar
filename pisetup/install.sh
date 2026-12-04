@@ -109,14 +109,31 @@ systemctl restart smbd
 
 echo "[4/12] Installing Node.js..."
 if ! command -v node &> /dev/null; then
+    NODE_MAJOR=22
     ARCH=$(dpkg --print-architecture)
     if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "amd64" ]; then
-        curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+        curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash -
         apt install -y nodejs
     else
-        # NodeSource no longer supports 32-bit (armhf); use Debian's packaged Node.js
-        echo "  - $ARCH detected, installing Node.js from Raspberry Pi OS repositories"
-        apt install -y nodejs npm
+        # NodeSource no longer supports 32-bit (armhf). Use the official nodejs.org
+        # armv7l build: one download with npm included, much faster than apt's npm.
+        echo "  - $ARCH detected, installing official Node.js ${NODE_MAJOR} build for armv7l"
+        NODE_DIST="https://nodejs.org/dist/latest-v${NODE_MAJOR}.x"
+        NODE_TMP=$(mktemp -d)
+        curl -fsSL "$NODE_DIST/SHASUMS256.txt" -o "$NODE_TMP/SHASUMS256.txt"
+        NODE_FILE=$(grep -o 'node-v[0-9.]*-linux-armv7l\.tar\.xz' "$NODE_TMP/SHASUMS256.txt" | head -n1)
+        if [ -z "$NODE_FILE" ]; then
+            echo "ERROR: No armv7l build found at $NODE_DIST"
+            exit 1
+        fi
+        curl -fSL "$NODE_DIST/$NODE_FILE" -o "$NODE_TMP/$NODE_FILE"
+        (cd "$NODE_TMP" && grep " $NODE_FILE\$" SHASUMS256.txt | sha256sum -c -)
+        tar -xJf "$NODE_TMP/$NODE_FILE" -C /usr/local --strip-components=1 --no-same-owner
+        rm -rf "$NODE_TMP"
+        # systemd services run /usr/bin/node
+        ln -sf /usr/local/bin/node /usr/bin/node
+        ln -sf /usr/local/bin/npm /usr/bin/npm
+        ln -sf /usr/local/bin/npx /usr/bin/npx
     fi
     echo "Node.js $(node --version) installed"
 else
