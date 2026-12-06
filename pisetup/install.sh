@@ -250,6 +250,21 @@ echo "[11/12] Installing WiFi Manager and application services..."
 cp "$SCRIPT_DIR/wifi-manager.service" /etc/systemd/system/
 chmod +x "$SCRIPT_DIR/wifi-manager.sh"
 
+# Let the web app (runs as jaemzware) reboot and change the hostname from /setup
+# without a password. Only these two commands are allowed. The hostname helper is
+# copied root-owned outside the repo so it can't be edited by the app user.
+echo "  - Granting /setup permission to reboot and set hostname"
+install -o root -g root -m 755 "$SCRIPT_DIR/saw-set-hostname.sh" /usr/local/sbin/saw-set-hostname
+cat > /tmp/stuffedanimalwar-sudoers << 'EOF'
+jaemzware ALL=(root) NOPASSWD: /usr/sbin/reboot, /usr/local/sbin/saw-set-hostname
+EOF
+if visudo -cf /tmp/stuffedanimalwar-sudoers; then
+    install -o root -g root -m 440 /tmp/stuffedanimalwar-sudoers /etc/sudoers.d/stuffedanimalwar
+else
+    echo "  - WARNING: sudoers rule failed validation; /setup will not be able to reboot"
+fi
+rm -f /tmp/stuffedanimalwar-sudoers
+
 # Create WiFi credentials file if SSID and password were provided
 if [ -n "$WIFI_SSID" ] && [ -n "$WIFI_PASSWORD" ]; then
     echo "  - Creating WiFi credentials for network: $WIFI_SSID"

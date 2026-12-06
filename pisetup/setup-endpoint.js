@@ -13,6 +13,50 @@ const CREDS_FILE = '/home/jaemzware/stuffedanimalwar/wifi-credentials.json';
 const DEFAULT_HOSTNAME = 'stuffedanimalwar';
 const DEFAULT_SSID = 'StuffedAnimalWAP';
 
+// Privileged commands. install.sh grants passwordless sudo for exactly these two
+// (see /etc/sudoers.d/stuffedanimalwar). -n makes sudo fail fast instead of prompting.
+const REBOOT_CMD = '/usr/sbin/reboot';
+const SET_HOSTNAME_CMD = '/usr/local/sbin/saw-set-hostname';
+const SUDO_HELP = 'Passwordless sudo for reboot is not configured on this Pi. Re-run pisetup/install.sh (or see the pisetup README) and try again.';
+
+// True if the app is allowed to run the reboot command via sudo without a password
+async function canReboot() {
+    try {
+        await execPromise(`sudo -n -l ${REBOOT_CMD}`);
+        return true;
+    } catch (error) {
+        console.error('Reboot permission check failed:', error.stderr || error.message);
+        return false;
+    }
+}
+
+// Set the system hostname if it differs from the current one. Errors are logged, not thrown.
+async function setHostnameIfChanged(newHostname) {
+    try {
+        const { stdout } = await execPromise('hostname');
+        const currentHostname = stdout.trim();
+        if (newHostname === currentHostname) {
+            return;
+        }
+        console.log(`Changing hostname from ${currentHostname} to ${newHostname}`);
+        await execPromise(`sudo -n ${SET_HOSTNAME_CMD} ${newHostname}`);
+        console.log(`Hostname changed to ${newHostname}`);
+    } catch (error) {
+        console.error('Error changing hostname:', error.stderr || error);
+    }
+}
+
+// Reboot after a short delay so the HTTP response can be sent first
+function scheduleReboot() {
+    setTimeout(() => {
+        exec(`sudo -n ${REBOOT_CMD}`, (error, stdout, stderr) => {
+            if (error) {
+                console.error('Reboot error:', stderr || error);
+            }
+        });
+    }, 1000);
+}
+
 // Middleware to check if request is from .local domain (Raspberry Pi only)
 function requireLocalDomain(req, res, next) {
     const requestHost = req.get('host') || '';
@@ -513,56 +557,21 @@ router.post('/setup/connect', requireLocalDomain, async (req, res) => {
             return res.status(400).json({ success: false, message: 'Invalid hostname format' });
         }
 
+        // Make sure we can actually reboot before changing anything
+        if (!(await canReboot())) {
+            return res.status(500).json({ success: false, message: SUDO_HELP });
+        }
+
         // Save credentials to JSON file
         const credentials = { ssid, password };
         await fs.writeFile(CREDS_FILE, JSON.stringify(credentials, null, 2));
 
         console.log(`WiFi credentials saved for SSID: ${ssid}`);
 
-        // Change hostname if different from current
-        try {
-            const { stdout } = await execPromise('hostname');
-            const currentHostname = stdout.trim();
+        await setHostnameIfChanged(hostname);
 
-            if (hostname !== currentHostname) {
-                console.log(`Changing hostname from ${currentHostname} to ${hostname}`);
-
-                // Update /etc/hostname
-                await execPromise(`echo "${hostname}" | sudo tee /etc/hostname`);
-
-                // Update /etc/hosts - check if 127.0.1.1 line exists first
-                const { stdout: hostsContent } = await execPromise('cat /etc/hosts');
-                if (hostsContent.includes('127.0.1.1')) {
-                    // Replace existing 127.0.1.1 line
-                    await execPromise(`sudo sed -i 's/^127\\.0\\.1\\.1.*/127.0.1.1\\t${hostname}/g' /etc/hosts`);
-                    console.log('Updated existing 127.0.1.1 entry in /etc/hosts');
-                } else {
-                    // Add new 127.0.1.1 line
-                    await execPromise(`echo "127.0.1.1\t${hostname}" | sudo tee -a /etc/hosts`);
-                    console.log('Added new 127.0.1.1 entry to /etc/hosts');
-                }
-
-                // Set hostname immediately (will persist after reboot due to /etc/hostname change)
-                await execPromise(`sudo hostnamectl set-hostname ${hostname}`);
-
-                console.log(`Hostname changed to ${hostname}`);
-            }
-        } catch (hostnameError) {
-            console.error('Error changing hostname:', hostnameError);
-            // Continue anyway - WiFi settings are more critical
-        }
-
-        // Send success response before rebooting
         res.json({ success: true, message: 'Credentials saved. Rebooting...' });
-
-        // Reboot after a short delay to allow response to be sent
-        setTimeout(() => {
-            exec('sudo reboot', (error) => {
-                if (error) {
-                    console.error('Reboot error:', error);
-                }
-            });
-        }, 1000);
+        scheduleReboot();
 
     } catch (error) {
         console.error('Error saving credentials:', error);
@@ -573,6 +582,10 @@ router.post('/setup/connect', requireLocalDomain, async (req, res) => {
 // Clear WiFi credentials and reboot
 router.post('/setup/reset', requireLocalDomain, async (req, res) => {
     try {
+        // Make sure we can actually reboot before changing anything
+        if (!(await canReboot())) {
+            return res.status(500).json({ success: false, message: SUDO_HELP });
+        }
 
         // Delete credentials file if it exists
         try {
@@ -582,50 +595,10 @@ router.post('/setup/reset', requireLocalDomain, async (req, res) => {
             // File might not exist - that's okay
         }
 
-        // Reset hostname to default
-        try {
-            const { stdout } = await execPromise('hostname');
-            const currentHostname = stdout.trim();
+        await setHostnameIfChanged(DEFAULT_HOSTNAME);
 
-            if (currentHostname !== DEFAULT_HOSTNAME) {
-                console.log(`Resetting hostname from ${currentHostname} to ${DEFAULT_HOSTNAME}`);
-
-                // Update /etc/hostname
-                await execPromise(`echo "${DEFAULT_HOSTNAME}" | sudo tee /etc/hostname`);
-
-                // Update /etc/hosts - check if 127.0.1.1 line exists first
-                const { stdout: hostsContent } = await execPromise('cat /etc/hosts');
-                if (hostsContent.includes('127.0.1.1')) {
-                    // Replace existing 127.0.1.1 line
-                    await execPromise(`sudo sed -i 's/^127\\.0\\.1\\.1.*/127.0.1.1\\t${DEFAULT_HOSTNAME}/g' /etc/hosts`);
-                    console.log('Updated existing 127.0.1.1 entry in /etc/hosts');
-                } else {
-                    // Add new 127.0.1.1 line
-                    await execPromise(`echo "127.0.1.1\t${DEFAULT_HOSTNAME}" | sudo tee -a /etc/hosts`);
-                    console.log('Added new 127.0.1.1 entry to /etc/hosts');
-                }
-
-                // Set hostname immediately
-                await execPromise(`sudo hostnamectl set-hostname ${DEFAULT_HOSTNAME}`);
-
-                console.log(`Hostname reset to ${DEFAULT_HOSTNAME}`);
-            }
-        } catch (hostnameError) {
-            console.error('Error resetting hostname:', hostnameError);
-            // Continue anyway - WiFi reset is still useful
-        }
-
-        // Send success response before rebooting
         res.json({ success: true, message: 'Credentials cleared. Rebooting...' });
-
-        // Reboot after a short delay to allow response to be sent
-        setTimeout(() => {
-            exec('sudo reboot', (error) => {
-                if (error) {
-                    console.error('Reboot error:', error);
-                }
-            });
-        }, 1000);
+        scheduleReboot();
 
     } catch (error) {
         console.error('Error resetting credentials:', error);
