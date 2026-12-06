@@ -32,50 +32,6 @@ The Pi automatically falls back to AP mode if it can't connect to your saved WiF
 
 ---
 
-### Alternative Installation: Pi 5 with Full OS and Custom Hostname
-
-If you have a **Raspberry Pi 5** with the **full 64-bit Raspberry Pi OS** and want a custom hostname (instead of `stuffedanimalwar`), use this installer:
-
-```bash
-cd /home/jaemzware/stuffedanimalwar/pisetup
-chmod +x install-marginalway.sh
-
-# Default hostname (marginalway)
-sudo ./install-marginalway.sh
-
-# Or specify a custom hostname for multiple devices
-sudo ./install-marginalway.sh marginal1
-sudo ./install-marginalway.sh marginal2
-sudo ./install-marginalway.sh mycustomname
-```
-
-**Hostname Parameter:**
-- If no hostname is provided, defaults to `marginalway`
-- Hostname must be alphanumeric (hyphens allowed, but not at start/end)
-- The script sets the system hostname, Samba netbios name, and displays correct URLs
-
-This variant:
-- ✅ Works with Raspberry Pi 5 and full OS (64-bit)
-- ✅ Supports custom hostnames for running multiple devices on the same network
-- ✅ Includes all dual WiFi setup features
-- ✅ Uses `nginx-marginalway.conf` for proper hostname routing
-- ✅ Access services at `https://{hostname}.local/`
-
-**Suggested Credentials:**
-
-These are the recommended credentials for this installation (based on the initial setup):
-
-- **Username:** `jaemzware`
-- **SSH Password:** `marginal`
-- **Hostname:** `marginalway` (or your custom hostname)
-- **SMB Password:** `marginalway`
-- **WiFi SSID:** `StuffedAnimalWAP`
-- **WiFi Password:** `stuffedanimal`
-
-After installation, the Pi will boot into AP mode. Connect to **StuffedAnimalWAP** (password: **stuffedanimal**) and configure your home WiFi at `https://{hostname}.local/setup`.
-
----
-
 ### Standard Installation: Pi Zero 2 W with OS Lite
 
 ### 1. Prepare SD Card
@@ -463,6 +419,49 @@ To change these, edit `install.sh` before running.
 - `https://stuffedanimalwar.local:55557/` - Audio player for onboard music folders (scanned from Pi's hard drives)
 - `https://stuffedanimalwar.local:55557/analog` - Backblaze B2 bucket audio library (requires home WiFi with gateway)
 - `https://stuffedanimalwar.local:55557/live` - Backblaze B2 live recordings library (requires home WiFi with gateway)
+---
+
+### Alternative Installation: Pi 5 with Full OS and Custom Hostname
+
+If you have a **Raspberry Pi 5** with the **full 64-bit Raspberry Pi OS** and want a custom hostname (instead of `stuffedanimalwar`), use this installer:
+
+```bash
+cd /home/jaemzware/stuffedanimalwar/pisetup
+chmod +x install-marginalway.sh
+
+# Default hostname (marginalway)
+sudo ./install-marginalway.sh
+
+# Or specify a custom hostname for multiple devices
+sudo ./install-marginalway.sh marginal1
+sudo ./install-marginalway.sh marginal2
+sudo ./install-marginalway.sh mycustomname
+```
+
+**Hostname Parameter:**
+- If no hostname is provided, defaults to `marginalway`
+- Hostname must be alphanumeric (hyphens allowed, but not at start/end)
+- The script sets the system hostname, Samba netbios name, and displays correct URLs
+
+This variant:
+- ✅ Works with Raspberry Pi 5 and full OS (64-bit)
+- ✅ Supports custom hostnames for running multiple devices on the same network
+- ✅ Includes all dual WiFi setup features
+- ✅ Uses `nginx-marginalway.conf` for proper hostname routing
+- ✅ Access services at `https://{hostname}.local/`
+
+**Suggested Credentials:**
+
+These are the recommended credentials for this installation (based on the initial setup):
+
+- **Username:** `jaemzware`
+- **SSH Password:** `marginal`
+- **Hostname:** `marginalway` (or your custom hostname)
+- **SMB Password:** `marginalway`
+- **WiFi SSID:** `StuffedAnimalWAP`
+- **WiFi Password:** `stuffedanimal`
+
+After installation, the Pi will boot into AP mode. Connect to **StuffedAnimalWAP** (password: **stuffedanimal**) and configure your home WiFi at `https://{hostname}.local/setup`.
 
 ## Support
 
