@@ -546,7 +546,7 @@ async function displayMetadata(audioUrl) {
     artist.textContent = 'Reading ID3 tags...';
     album.textContent = '';
     title.textContent = '';
-    albumArt.src = 'https://analogarchive.com/favicon.ico';
+    albumArt.src = '/favicon.ico';
     artistAlbumSeparator.style.display = 'none';
     albumTitleSeparator.style.display = 'none';
 
