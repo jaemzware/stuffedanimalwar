@@ -50,7 +50,7 @@ StuffedAnimalWar provides multiple types of endpoints for different use cases:
 | `/{endpoint}` | `https://yourserver:55556/jim` | Main interactive room |
 | `/{endpoint}camera` | `https://yourserver:55556/jimcamera` | Video/audio streaming room |
 | `/{endpoint}?readonly=true` | `https://yourserver:55556/jim?readonly=true` | Read-only display mode |
-| `/crud-manager` | `https://yourserver:55556/crud-manager` | Endpoint configuration manager |
+| `/crud` | `https://yourserver:55556/crud` | Endpoint configuration manager |
 | `/setup` | `https://yourserver:55556/setup` | Raspberry Pi WiFi setup |
 
 ---
@@ -107,7 +107,7 @@ Dedicated camera room for video and audio streaming between peers.
 
 ### CRUD Manager
 ```
-https://yourserver.com:55556/crud-manager
+https://yourserver.com:55556/crud
 ```
 Password-protected web interface for managing endpoint configurations.
 
