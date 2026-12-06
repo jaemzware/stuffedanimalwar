@@ -192,6 +192,13 @@ else
         wifi-sec.psk "stuffedanimal"
 fi
 
+# Answer stuffedanimalwar.local via unicast DNS in AP mode, for clients without mDNS (e.g. Android).
+# NetworkManager's shared-mode dnsmasq reads this directory; 10.42.0.1 is the shared-mode gateway.
+mkdir -p /etc/NetworkManager/dnsmasq-shared.d
+cat > /etc/NetworkManager/dnsmasq-shared.d/stuffedanimalwar.conf << 'EOF'
+address=/stuffedanimalwar.local/10.42.0.1
+EOF
+
 echo "[10/12] Installing nginx configurations..."
 cp "$SCRIPT_DIR/nginx-stuffedanimalwar.conf" /etc/nginx/sites-available/
 ln -sf /etc/nginx/sites-available/nginx-stuffedanimalwar.conf /etc/nginx/sites-enabled/
