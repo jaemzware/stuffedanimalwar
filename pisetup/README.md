@@ -418,8 +418,9 @@ https://localhost:55556/testroomcamera?autostart=true&name=Test
 
 - **SSID:** StuffedAnimalWAP
 - **Password:** stuffedanimal
-- **IP Address:** 192.168.4.1
-- **DHCP Range:** 192.168.4.2-192.168.4.50
+- **IP Address:** 10.42.0.1 (assigned by NetworkManager's `ipv4.method shared`)
+- **DHCP Range:** 10.42.0.x (handed out by NetworkManager's built-in dnsmasq)
+- **DNS:** the Pi answers `stuffedanimalwar.local` → `10.42.0.1` for clients that don't use mDNS (e.g. Android)
 
 To change these, edit `install.sh` before running.
 
@@ -427,7 +428,14 @@ To change these, edit `install.sh` before running.
 
 **Can't access .local addresses:**
 - Ensure avahi-daemon is running: `sudo systemctl status avahi-daemon`
-- Try IP address instead: `https://192.168.4.1` (AP mode)
+- Try IP address instead: `https://10.42.0.1` (AP mode)
+- Confirm the client actually joined StuffedAnimalWAP: it should have a `10.42.0.x` address (macOS: `ipconfig getifaddr en0`). macOS may silently rejoin a network that has internet.
+- **macOS: "DNS lookup error" in one browser while Safari works?** macOS blocks third-party apps from the local network (including `.local` name lookups) until you allow them; Apple's own apps like Safari are exempt. Go to **System Settings → Privacy & Security → Local Network**, enable the browser (e.g. DuckDuckGo, Chrome, Firefox), then quit it completely (Cmd+Q) and reopen it. If the browser isn't listed yet, load `https://10.42.0.1` in it once so it asks for permission. (This is the same fix as the `ssh` `Undefined error: 0` item above.)
+- **Turn off any VPN** (NordVPN, iCloud Private Relay, etc.). VPNs take over DNS and often block local-network traffic, so `.local` names fail even though the Pi is announcing its name correctly. Background VPN processes don't appear in Force Quit; check **System Settings → VPN** or run `scutil --nc list`.
+- **macOS clients:** turn off **Private Wi-Fi Address** for StuffedAnimalWAP (System Settings → Wi-Fi → Details… next to StuffedAnimalWAP → Private Wi-Fi address: Off). Otherwise the Mac may appear as a new device with a different IP on each join.
+- Browsers can cache a failed lookup. Chrome: `chrome://net-internals/#dns` → *Clear host cache*. Also disable the browser's *Secure DNS* / DNS-over-HTTPS setting.
+- Test name resolution outside the browser on macOS: `dns-sd -G v4 stuffedanimalwar.local` (should print `10.42.0.1`).
+- Android browsers generally don't support mDNS `.local` names; the Pi's DNS fallback above should cover them, otherwise use the IP.
 
 **Services won't start:**
 - Check logs: `sudo journalctl -u stuffedanimalwar -n 50`
