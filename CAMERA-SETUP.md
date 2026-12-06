@@ -103,16 +103,6 @@ localStream = await navigator.mediaDevices.getUserMedia({
 });
 ```
 
-### Run Broadcaster in Background (Headless)
-
-For advanced users, you can use Puppeteer to run the broadcaster headless:
-
-```bash
-npm install puppeteer
-```
-
-Then create a script to launch the page in headless Chromium.
-
 ## Architecture
 
 ```

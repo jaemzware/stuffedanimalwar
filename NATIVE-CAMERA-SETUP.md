@@ -226,7 +226,6 @@ If you prefer the browser-based approach:
 | Method | RAM Usage | CPU Usage | Reliability | Setup Complexity |
 |--------|-----------|-----------|-------------|------------------|
 | Native (wrtc) | ~80MB | 30-40% | ★★★★★ | Medium |
-| Puppeteer | ~200MB | 40-50% | ★★★★ | Low |
 | Manual Browser | ~150MB | 35-45% | ★★★★ | Very Low |
 
 ## Architecture
