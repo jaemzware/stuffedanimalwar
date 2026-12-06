@@ -57,6 +57,14 @@ restore_led() {
     fi
 }
 
+# Restart Avahi after a network change so it re-announces the hostname cleanly.
+# Without this, Avahi can see its own stale announcement from the previous
+# interface state (e.g. AP mode) and rename itself to hostname-2.local.
+refresh_mdns() {
+    log "Restarting avahi-daemon to refresh mDNS hostname"
+    systemctl restart avahi-daemon 2>/dev/null || log "Warning: could not restart avahi-daemon"
+}
+
 # Give NetworkManager time to fully initialize
 log "Waiting for NetworkManager to be ready..."
 sleep 5
@@ -76,6 +84,7 @@ if [ ! -f "$CREDS_FILE" ]; then
     log "No credentials file found. Starting in AP mode."
     restore_led
     nmcli connection up "$AP_CONNECTION" 2>/dev/null || log "Failed to start AP mode"
+    refresh_mdns
     exit 0
 fi
 
@@ -115,6 +124,7 @@ for i in $(seq 1 $MAX_WAIT); do
     if [ "$CONNECTION_STATE" = "activated" ]; then
         log "Successfully connected to home WiFi!"
         restore_led  # Stop blinking, restore normal
+        refresh_mdns
         exit 0
     fi
     sleep 1
@@ -132,6 +142,7 @@ nmcli connection down "$HOME_CONNECTION" 2>/dev/null || true
 # Start AP mode
 if nmcli connection up "$AP_CONNECTION" 2>/dev/null; then
     log "AP mode started successfully"
+    refresh_mdns
 else
     log "ERROR: Failed to start AP mode"
     exit 1
