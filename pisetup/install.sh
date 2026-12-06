@@ -216,7 +216,7 @@ if [ ! -d "venv" ]; then
 fi
 
 # Install Python packages for camera broadcaster
-sudo -u jaemzware "$SAW_DIR/venv/bin/pip" install aiortc python-socketio[asyncio_client] av numpy
+sudo -u jaemzware "$SAW_DIR/venv/bin/pip" install aiortc python-socketio[asyncio_client] av numpy "httpcore>=1.0.9"
 
 # Install camera broadcaster service
 cp "$SCRIPT_DIR/../pi-camera-broadcaster.service" /etc/systemd/system/
