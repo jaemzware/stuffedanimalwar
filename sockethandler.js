@@ -43,6 +43,7 @@ const mediaControlSenderId = Date.now().toString(36) + Math.random().toString(36
 // EPHEMERAL MEDIA UPLOADS state (see the EPHEMERAL MEDIA UPLOADS section at the end of this file)
 let mediaUploadMaxBytes = 1024 * 1024 * 1024; // set by the page from MEDIA_UPLOAD_MAX_MB in the server's .env
 let mediaUploadMaxLabel = '1GB';
+let mediaUploadTypes = { image: ['jpg', 'jpeg', 'png', 'gif', 'webp'], video: ['mp4', 'm4v', 'mov', 'webm'] }; // set by the page from the server's allowlist (tempmedia.js)
 const uploadedMedia = new Map();          // generated filename -> { kind, filename, url, status, percent, xhr }
 const localUploadFiles = new Map();       // upload token -> File this browser uploaded (used instead of downloading it back)
 const pendingUploadRequests = new Map();  // requestId -> { kind, file } waiting for / using an upload slot
@@ -840,8 +841,9 @@ $('#uploadForm').on('submit', function (e) {
         alert('Please select a file.');
         return;
     }
-    if (!file.type.startsWith('image/')) {
-        alert('Please upload a valid image file.');
+    const imageTypeProblem = mediaUploadTypeProblem('image', file);
+    if (imageTypeProblem) {
+        alert(imageTypeProblem);
         return;
     }
     if (file.size > mediaUploadMaxBytes) {
@@ -868,8 +870,9 @@ $('#videoUploadForm').on('submit', function (e) {
         alert('Please select a file.');
         return;
     }
-    if (!file.type.startsWith('video/')) {
-        alert('Please upload a valid video file.');
+    const videoTypeProblem = mediaUploadTypeProblem('video', file);
+    if (videoTypeProblem) {
+        alert(videoTypeProblem);
         return;
     }
     if (file.size > mediaUploadMaxBytes) {
@@ -3033,6 +3036,35 @@ function releaseUploadedMediaOnClearChat() {
     });
 }
 
+// Allowed upload types (same list the server enforces): by extension, plus the browser-reported type if any
+function mediaUploadTypeProblem(kind, file) {
+    const allowed = mediaUploadTypes[kind] || [];
+    const dot = file.name.lastIndexOf('.');
+    const ext = dot === -1 ? '' : file.name.slice(dot + 1).toLowerCase();
+    if (allowed.indexOf(ext) === -1) {
+        return (ext ? '.' + ext : 'That') + ' file type is not supported. Allowed ' + kind + ' types: ' + allowed.join(', ') + '.';
+    }
+    if (file.type && file.type !== 'application/octet-stream' && file.type.indexOf(kind + '/') !== 0) {
+        return 'That file is not a valid ' + kind + '.';
+    }
+    return null;
+}
+
+// Limit the file pickers to the allowed types (MIME types too, so phones offer/convert to them)
+$(function() {
+    const mimeTypes = {
+        jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+        mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime', webm: 'video/webm'
+    };
+    const acceptFor = function(kind) {
+        const exts = mediaUploadTypes[kind] || [];
+        const mimes = exts.map(function(ext) { return mimeTypes[ext]; }).filter(function(m, i, all) { return m && all.indexOf(m) === i; });
+        return mimes.concat(exts.map(function(ext) { return '.' + ext; })).join(',');
+    };
+    $('#imageFileInput').attr('accept', acceptFor('image'));
+    $('#videoFileInput').attr('accept', acceptFor('video'));
+});
+
 // UPLOADING: ask the server for a slot; it answers queued (place in line), granted (token), or rejected
 function uploadUi(kind) {
     return kind === 'image'
@@ -3070,7 +3102,7 @@ function startMediaUpload(kind, file) {
     pendingUploadRequests.set(requestId, { kind: kind, file: file });
     setUploadFormBusy(kind, true);
     setUploadStatus(kind, 'Requesting upload...', 0);
-    socket.emit('mediauploadrequest', { requestId: requestId, kind: kind, size: file.size, mimetype: file.type });
+    socket.emit('mediauploadrequest', { requestId: requestId, kind: kind, size: file.size, mimetype: file.type, filename: file.name });
 }
 
 function onMediaUploadQueued(msg) {

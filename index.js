@@ -1032,6 +1032,7 @@ app.get('/:endpoint', ipBlockMiddleware, function(req, res, next){
         html = html.replace('{{PASSWORD}}', configData.password || '');
         html = html.replace('{{MEDIA_UPLOAD_MAX_BYTES}}', String(tempMedia.MAX_UPLOAD_BYTES));
         html = html.replace('{{MEDIA_UPLOAD_MAX_LABEL}}', tempMedia.formatLimit(tempMedia.MAX_UPLOAD_BYTES));
+        html = html.replace('{{MEDIA_UPLOAD_TYPES}}', () => JSON.stringify(tempMedia.ALLOWED_EXTENSIONS));
         html = html.replace('{{SERVER_INSTANCE_ID}}', SERVER_INSTANCE_ID);
 
         if (usesSharedConfig) {
@@ -1139,7 +1140,12 @@ app.post('/:endpointupload', (req, res) => {
         }
         const file = req.file;
         if (!file) return fail(400, 'No file uploaded.');
-        if (!file.mimetype.startsWith(kind + '/')) return fail(400, `Please upload a valid ${kind} file.`);
+        // Allowed type by name, then by the file's actual first bytes
+        const badType = tempMedia.typeProblem(kind, file.originalname, file.mimetype) || tempMedia.contentProblem(file.path, file.originalname);
+        if (badType) {
+            console.log(`[TEMPMEDIA] Refused ${kind} upload "${file.originalname}" (${file.mimetype}): ${badType}`);
+            return fail(415, badType);
+        }
 
         let stored;
         try {

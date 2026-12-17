@@ -32,12 +32,30 @@ const MIN_FREE_BYTES = (parseInt(process.env.TEMPMEDIA_MIN_FREE_MB, 10) || 200) 
 const GRANT_START_TIMEOUT_MS = 30 * 1000;                // granted uploader must start sending within this
 const PENDING_SAFETY_TIMEOUT_MS = 60 * 60 * 1000;        // delete even if some client never acknowledged
 
-const MIME_EXTENSIONS = {
-    'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp',
-    'image/heic': 'heic', 'image/heif': 'heif', 'image/bmp': 'bmp', 'image/svg+xml': 'svg',
-    'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v',
-    'video/ogg': 'ogv', 'video/3gpp': '3gp', 'video/x-matroska': 'mkv'
+// ALLOWED FILE TYPES: only formats browsers can show in an <img> / <video>.
+// Checked by extension when a slot is requested and again on upload, then by the file's
+// first bytes (the browser-reported MIME type is easy to fake). The page gets the same list
+// (template-canvas.html {{MEDIA_UPLOAD_TYPES}}) for the file picker and the browser-side check.
+// Not allowed, e.g.: .wmv/.avi/.mkv/.flv (most browsers can't play them), .heic (Safari only),
+// .svg (can carry scripts).
+const ALLOWED_EXTENSIONS = {
+    image: ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+    video: ['mp4', 'm4v', 'mov', 'webm']
 };
+// What the first bytes of each allowed file type must look like
+const ascii = (buf, start, text) => buf.length >= start + text.length && buf.toString('latin1', start, start + text.length) === text;
+const CONTENT_SIGNATURES = {
+    jpg: (b) => b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF,
+    png: (b) => ascii(b, 0, '\x89PNG\r\n\x1a\n'),
+    gif: (b) => ascii(b, 0, 'GIF87a') || ascii(b, 0, 'GIF89a'),
+    webp: (b) => ascii(b, 0, 'RIFF') && ascii(b, 8, 'WEBP'),
+    // MP4 family (mp4/m4v/mov) starts with an 'ftyp' box; older QuickTime .mov files may start with another atom
+    mp4: (b) => ascii(b, 4, 'ftyp'),
+    mov: (b) => ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip', 'pnot'].some(atom => ascii(b, 4, atom)),
+    webm: (b) => b.length >= 4 && b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3
+};
+CONTENT_SIGNATURES.jpeg = CONTENT_SIGNATURES.jpg;
+CONTENT_SIGNATURES.m4v = CONTENT_SIGNATURES.mp4;
 
 let io = null;
 let getRoomCount = () => 0;
@@ -110,10 +128,43 @@ function laTimestamp(date) {
     const ms = String(date.getMilliseconds()).padStart(3, '0');
     return `${parts.year}${parts.month}${parts.day}${parts.hour}${parts.minute}${parts.second}${ms}`;
 }
+function extensionOf(filename) {
+    return path.extname(String(filename || '')).slice(1).toLowerCase();
+}
 function extensionFor(file) {
-    const orig = path.extname(file.originalname || '').slice(1).toLowerCase();
-    if (/^[a-z0-9]{1,5}$/.test(orig)) return orig;
-    return MIME_EXTENSIONS[file.mimetype] || (file.mimetype.startsWith('video/') ? 'mp4' : 'jpg');
+    return extensionOf(file.originalname); // already checked against ALLOWED_EXTENSIONS
+}
+
+/* ---------- FILE TYPE ---------- */
+// By name (and the browser-reported type, when it gives one)
+function typeProblem(kind, filename, mimetype) {
+    const allowed = ALLOWED_EXTENSIONS[kind];
+    const ext = extensionOf(filename);
+    if (!allowed.includes(ext)) {
+        return `${ext ? '.' + ext : 'That'} file type is not supported. Allowed ${kind} types: ${allowed.join(', ')}.`;
+    }
+    mimetype = String(mimetype || '');
+    if (mimetype && mimetype !== 'application/octet-stream' && !mimetype.startsWith(kind + '/')) {
+        return `That file is not a valid ${kind}.`;
+    }
+    return null;
+}
+// By the stored file's first bytes
+function contentProblem(filePath, filename) {
+    const ext = extensionOf(filename);
+    const buf = Buffer.alloc(16);
+    let bytesRead = 0;
+    try {
+        const fd = fs.openSync(filePath, 'r');
+        try { bytesRead = fs.readSync(fd, buf, 0, buf.length, 0); } finally { fs.closeSync(fd); }
+    } catch (e) {
+        return 'Could not read the uploaded file.';
+    }
+    const matches = CONTENT_SIGNATURES[ext];
+    if (!matches || !matches(buf.subarray(0, bytesRead))) {
+        return `The file's contents are not a valid .${ext} file.`;
+    }
+    return null;
 }
 function makeFilename(endpoint, alias, file) {
     const base = `${endpoint}-${sanitizeAlias(alias)}-`;
@@ -180,8 +231,9 @@ function requestUpload(socket, endpoint, msg) {
     const size = Number(msg.size);
     const mimetype = String(msg.mimetype || '');
     if (!kind || !requestId) return;
-    if (!mimetype.startsWith(kind + '/')) {
-        socket.emit('mediauploadrejected', { requestId, message: `Please upload a valid ${kind} file.` });
+    const badType = typeProblem(kind, msg.filename, mimetype);
+    if (badType) {
+        socket.emit('mediauploadrejected', { requestId, message: badType });
         return;
     }
     const problem = storageProblem(size);
@@ -288,6 +340,9 @@ function deleteRoomFiles(endpoint) {
 module.exports = {
     TEMPMEDIA_DIR,
     MAX_UPLOAD_BYTES,
+    ALLOWED_EXTENSIONS,
+    typeProblem,
+    contentProblem,
     formatLimit,
     init,
     requestUpload,
