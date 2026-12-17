@@ -882,9 +882,10 @@ $('#videoUploadForm').on('submit', function (e) {
     startMediaUpload('video', file);
 });
 //VIDEO PLAYER HTML EVENTS
+// When a video ends, stop it and rewind to the start instead of playing the next one
 $('#jaemzwaredynamicvideoplayer').bind("ended", function(){
-    let currentFile = $(this).children(":first").attr('src');
-    PlayNextVideo(currentFile);
+    this.pause();
+    this.currentTime = 0;
 });
 //AUDIO PLAYER HTML EVENTS
 $('#jaemzwaredynamicaudioplayer').bind("ended", function(){

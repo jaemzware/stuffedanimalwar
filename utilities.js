@@ -252,27 +252,6 @@ function PlayNextTrack(currentFile){
         changeAudio(first);
     }
 }
-function PlayNextVideo(currentFile){
-    //don't do anything if there are no videos
-    if($('#selectvideos option').length===0){
-        return;
-    }
-
-    var current=$('#selectvideos option[value="'+currentFile+'"]').attr('value');
-    var first=$('#selectvideos option').first().attr('value');
-    var last=$('#selectvideos option').last().attr('value');
-    var next=$('#selectvideos option[value="'+currentFile+'"]').next().attr('value');
-    var firstposter=$('#selectvideos option').first().attr('optionposter');
-    var nextposter=$('#selectvideos option[value="'+currentFile+'"]').next().attr('optionposter');
-
-    //if the current video is the last video, play the first video
-    if(current===last){
-        changeMp4(first,firstposter);
-    }
-    else{ //otherwise, play the next video
-        changeMp4(next,nextposter);
-    }
-}
 function changeAudio(audioUrl, startPaused) {
     // startPaused: if true, load and cue up the audio but don't play
     // This allows master to broadcast an audio URL, have everyone load it paused,
