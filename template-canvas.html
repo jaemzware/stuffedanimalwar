@@ -112,6 +112,11 @@
      * 4. SET UNSPECIFIED ALIAS FOR EMPTY ALIAS CHATTERS **OPTIONAL**
      */
     unspecifiedAlias="{{UNSPECIFIED_ALIAS}}";
+    /**
+     * 5. MAX UPLOAD SIZE (from MEDIA_UPLOAD_MAX_MB in the server's .env)
+     */
+    mediaUploadMaxBytes = {{MEDIA_UPLOAD_MAX_BYTES}};
+    mediaUploadMaxLabel = "{{MEDIA_UPLOAD_MAX_LABEL}}";
     chatSocketEvent = endpoint + 'chatmessage';
     tapSocketEvent = endpoint + 'tapmessage';
     pathSocketEvent = endpoint + 'pathmessage';

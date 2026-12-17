@@ -161,6 +161,8 @@ USE_HTTPS=true
 SSL_KEY_PATH=./sslcert/key.pem
 SSL_CERT_PATH=./sslcert/cert.pem
 CRUD_PASSWORD=stuffedanimal
+# Max upload size per file in MB (see .env.example)
+MEDIA_UPLOAD_MAX_MB=1024
 EOF
     chown jaemzware:jaemzware "$SAW_DIR/.env"
     chmod 600 "$SAW_DIR/.env"

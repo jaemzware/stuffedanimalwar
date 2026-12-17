@@ -116,7 +116,7 @@ Both applications require `.env` files for configuration:
 # StuffedAnimalWar
 cd /home/jaemzware/stuffedanimalwar
 cp .env.example .env
-# Edit if needed (defaults should work for Pi setup)
+# Pi Zero 2 W: set MEDIA_UPLOAD_MAX_MB=500 in .env (its WiFi is slow; see .env.example)
 
 # AnalogArchive
 cd /home/jaemzware/analogarchivejs

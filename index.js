@@ -1030,6 +1030,8 @@ app.get('/:endpoint', ipBlockMiddleware, function(req, res, next){
         html = html.replace('{{MEDIA_OBJECT}}', JSON.stringify(configData.mediaObject, null, 2));
         html = html.replace('{{RESPONSES_OBJECT}}', JSON.stringify(configData.responsesObject, null, 2));
         html = html.replace('{{PASSWORD}}', configData.password || '');
+        html = html.replace('{{MEDIA_UPLOAD_MAX_BYTES}}', String(tempMedia.MAX_UPLOAD_BYTES));
+        html = html.replace('{{MEDIA_UPLOAD_MAX_LABEL}}', tempMedia.formatLimit(tempMedia.MAX_UPLOAD_BYTES));
         html = html.replace('{{SERVER_INSTANCE_ID}}', SERVER_INSTANCE_ID);
 
         if (usesSharedConfig) {
@@ -1119,7 +1121,8 @@ app.post('/:endpointupload', (req, res) => {
     });
 
     const declaredLength = Number(req.headers['content-length']);
-    const problem = tempMedia.storageProblem(Number.isFinite(declaredLength) && declaredLength > 0 ? declaredLength : slot.size);
+    // Re-check free space now that the bytes are arriving (size limit was checked when the slot was granted)
+    const problem = tempMedia.freeSpaceProblem(Number.isFinite(declaredLength) && declaredLength > 0 ? declaredLength : slot.size);
     if (problem) return fail(507, problem);
 
     const upload = multer({

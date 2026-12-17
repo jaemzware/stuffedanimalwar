@@ -20,7 +20,14 @@ const crypto = require('crypto');
 
 const TEMPMEDIA_DIR = path.join(__dirname, 'tempmedia');
 const KEEP_FILES = new Set(['TEMPMEDIA.md']);
-const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;              // matches the client-side limit
+// Largest file one upload may be: MEDIA_UPLOAD_MAX_MB in .env (default 1024 = 1GB). The page gets the
+// same value (template-canvas.html {{MEDIA_UPLOAD_MAX_BYTES}}) so the browser checks it before uploading.
+const DEFAULT_MEDIA_UPLOAD_MAX_MB = 1024;
+const configuredMaxMb = parseInt(process.env.MEDIA_UPLOAD_MAX_MB, 10);
+if (process.env.MEDIA_UPLOAD_MAX_MB && !(configuredMaxMb > 0)) {
+    console.warn(`[TEMPMEDIA] Ignoring invalid MEDIA_UPLOAD_MAX_MB="${process.env.MEDIA_UPLOAD_MAX_MB}", using ${DEFAULT_MEDIA_UPLOAD_MAX_MB}`);
+}
+const MAX_UPLOAD_BYTES = (configuredMaxMb > 0 ? configuredMaxMb : DEFAULT_MEDIA_UPLOAD_MAX_MB) * 1024 * 1024;
 const MIN_FREE_BYTES = (parseInt(process.env.TEMPMEDIA_MIN_FREE_MB, 10) || 200) * 1024 * 1024; // always leave this much free
 const GRANT_START_TIMEOUT_MS = 30 * 1000;                // granted uploader must start sending within this
 const PENDING_SAFETY_TIMEOUT_MS = 60 * 60 * 1000;        // delete even if some client never acknowledged
@@ -48,6 +55,7 @@ function init(options) {
     if (!fs.existsSync(TEMPMEDIA_DIR)) fs.mkdirSync(TEMPMEDIA_DIR, { recursive: true });
     // Nobody is connected at startup, so nothing in tempmedia can still be owed to a client
     sweepAll();
+    console.log(`[TEMPMEDIA] Max upload size ${formatLimit(MAX_UPLOAD_BYTES)}, keeping ${formatLimit(MIN_FREE_BYTES)} free`);
 }
 
 function sweepAll() {
@@ -69,9 +77,17 @@ function freeBytes() {
         return Infinity; // can't tell; don't block uploads on a platform without statfs
     }
 }
+function formatLimit(bytes) {
+    return bytes >= 1024 * 1024 * 1024 ? `${+(bytes / 1024 / 1024 / 1024).toFixed(2)}GB` : `${Math.round(bytes / 1024 / 1024)}MB`;
+}
+// File size limit and free storage, checked when an upload slot is requested and granted
 function storageProblem(size) {
     if (!Number.isFinite(size) || size <= 0) return 'Unknown file size.';
-    if (size > MAX_UPLOAD_BYTES) return `File is larger than the ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB limit.`;
+    if (size > MAX_UPLOAD_BYTES) return `File is larger than the ${formatLimit(MAX_UPLOAD_BYTES)} limit.`;
+    return freeSpaceProblem(size);
+}
+// Free storage only (the request body is slightly larger than the file, so no size-limit check here)
+function freeSpaceProblem(size) {
     const free = freeBytes();
     if (free - size < MIN_FREE_BYTES) {
         const mb = (n) => (n / 1024 / 1024).toFixed(0);
@@ -272,11 +288,13 @@ function deleteRoomFiles(endpoint) {
 module.exports = {
     TEMPMEDIA_DIR,
     MAX_UPLOAD_BYTES,
+    formatLimit,
     init,
     requestUpload,
     claimSlot,
     releaseSlot,
     storageProblem,
+    freeSpaceProblem,
     finalizeUpload,
     downloadComplete,
     socketDisconnected

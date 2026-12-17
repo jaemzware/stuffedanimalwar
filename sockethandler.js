@@ -41,7 +41,8 @@ let videoControlSocketEvent = null;
 // Unique id for this page so we can recognize our own audio/video control broadcasts when the server echoes them back
 const mediaControlSenderId = Date.now().toString(36) + Math.random().toString(36).slice(2);
 // EPHEMERAL MEDIA UPLOADS state (see the EPHEMERAL MEDIA UPLOADS section at the end of this file)
-const MEDIA_UPLOAD_MAX_BYTES = 500 * 1024 * 1024;
+let mediaUploadMaxBytes = 1024 * 1024 * 1024; // set by the page from MEDIA_UPLOAD_MAX_MB in the server's .env
+let mediaUploadMaxLabel = '1GB';
 const uploadedMedia = new Map();          // generated filename -> { kind, filename, url, status, percent, xhr }
 const localUploadFiles = new Map();       // upload token -> File this browser uploaded (used instead of downloading it back)
 const pendingUploadRequests = new Map();  // requestId -> { kind, file } waiting for / using an upload slot
@@ -843,8 +844,8 @@ $('#uploadForm').on('submit', function (e) {
         alert('Please upload a valid image file.');
         return;
     }
-    if (file.size > MEDIA_UPLOAD_MAX_BYTES) {
-        alert('File size must be less than 500MB.');
+    if (file.size > mediaUploadMaxBytes) {
+        alert('File size must be ' + mediaUploadMaxLabel + ' or less.');
         return;
     }
     startMediaUpload('image', file);
@@ -871,8 +872,8 @@ $('#videoUploadForm').on('submit', function (e) {
         alert('Please upload a valid video file.');
         return;
     }
-    if (file.size > MEDIA_UPLOAD_MAX_BYTES) {
-        alert('File size must be less than 500MB.');
+    if (file.size > mediaUploadMaxBytes) {
+        alert('File size must be ' + mediaUploadMaxLabel + ' or less.');
         return;
     }
     startMediaUpload('video', file);
