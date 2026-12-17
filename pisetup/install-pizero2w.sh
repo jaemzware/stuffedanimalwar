@@ -41,14 +41,14 @@ echo "StuffedAnimalWar Pi Setup"
 echo "Jaemzware LLC"
 echo "=========================================="
 echo ""
-echo "Usage: sudo ./install.sh [wifi_ssid] [wifi_password]"
+echo "Usage: sudo ./install-pizero2w.sh [wifi_ssid] [wifi_password]"
 echo "  wifi_ssid and wifi_password are optional"
 echo "  If provided, Pi will connect to this network on boot"
 echo ""
 
 # Check if running as root
 if [ "$EUID" -ne 0 ]; then
-    echo "Please run with sudo: sudo ./install.sh [wifi_ssid] [wifi_password]"
+    echo "Please run with sudo: sudo ./install-pizero2w.sh [wifi_ssid] [wifi_password]"
     exit 1
 fi
 

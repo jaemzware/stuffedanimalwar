@@ -27,7 +27,7 @@ The Pi automatically falls back to AP mode if it can't connect to your saved WiF
 **Choose your installation path:**
 
 - **Pi Zero 2 W with Raspberry Pi OS Lite (64-bit)**: Follow the standard installation below
-- **Pi 5 with hostname `marginalway` and full Raspberry Pi OS (64-bit)**: Use `install-marginalway.sh` (see Alternative Installation below)
+- **Pi 4 or Pi 5 with full Raspberry Pi OS (64-bit) and a custom hostname (default `marginalway`)**: Use `install-pi4-pi5.sh` (see Alternative Installation below)
 
 ---
 
@@ -151,7 +151,7 @@ mkdir -p /home/jaemzware/analogarchivejs/music
 
 ```bash
 cd /home/jaemzware/stuffedanimalwar/pisetup
-sudo ./install.sh
+sudo ./install-pizero2w.sh
 ```
 
 The installer will:
@@ -243,8 +243,8 @@ sudo tail -f /var/log/nginx/error.log
 /home/jaemzware/
 ├── stuffedanimalwar/
 │   ├── pisetup/
-│   │   ├── install.sh                    # Master installation script (Pi Zero 2 W)
-│   │   ├── install-marginalway.sh        # Installation script with custom hostname support
+│   │   ├── install-pizero2w.sh           # Installation script (Pi Zero 2 W, OS Lite)
+│   │   ├── install-pi4-pi5.sh            # Installation script (Pi 4 / Pi 5, full OS, custom hostname)
 │   │   ├── wifi-manager.sh               # WiFi fallback logic
 │   │   ├── wifi-manager.service          # Systemd service for WiFi
 │   │   ├── generate-certs.sh             # SSL certificate generation
@@ -272,7 +272,7 @@ sudo tail -f /var/log/nginx/error.log
 - **DHCP Range:** 10.42.0.x (handed out by NetworkManager's built-in dnsmasq)
 - **DNS:** the Pi answers `stuffedanimalwar.local` → `10.42.0.1` for clients that don't use mDNS (e.g. Android)
 
-To change these, edit `install.sh` before running.
+To change these, edit `install-pizero2w.sh` before running.
 
 ## Troubleshooting
 
@@ -315,21 +315,21 @@ To change these, edit `install.sh` before running.
 - `https://stuffedanimalwar.local:55557/live` - Backblaze B2 live recordings library (requires home WiFi with gateway)
 ---
 
-### Alternative Installation: Pi 5 with Full OS and Custom Hostname
+### Alternative Installation: Pi 4 / Pi 5 with Full OS and Custom Hostname
 
-If you have a **Raspberry Pi 5** with the **full 64-bit Raspberry Pi OS** and want a custom hostname (instead of `stuffedanimalwar`), use this installer:
+If you have a **Raspberry Pi 4 or Pi 5** with the **full 64-bit Raspberry Pi OS** and want a custom hostname (instead of `stuffedanimalwar`), use this installer:
 
 ```bash
 cd /home/jaemzware/stuffedanimalwar/pisetup
-chmod +x install-marginalway.sh
+chmod +x install-pi4-pi5.sh
 
 # Default hostname (marginalway)
-sudo ./install-marginalway.sh
+sudo ./install-pi4-pi5.sh
 
 # Or specify a custom hostname for multiple devices
-sudo ./install-marginalway.sh marginal1
-sudo ./install-marginalway.sh marginal2
-sudo ./install-marginalway.sh mycustomname
+sudo ./install-pi4-pi5.sh marginal1
+sudo ./install-pi4-pi5.sh marginal2
+sudo ./install-pi4-pi5.sh mycustomname
 ```
 
 **Hostname Parameter:**

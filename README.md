@@ -295,8 +295,8 @@ Perfect for creating a **portable, offline social hub** on your local network:
    - Works completely offline - no internet required!
 
 5. **Multiple Pi devices on the same network**
-   - Use `install-marginalway.sh` with a custom hostname parameter
-   - Example: `sudo ./install-marginalway.sh marginal1` and `sudo ./install-marginalway.sh marginal2`
+   - Use `install-pi4-pi5.sh` with a custom hostname parameter
+   - Example: `sudo ./install-pi4-pi5.sh marginal1` and `sudo ./install-pi4-pi5.sh marginal2`
    - See [pisetup/README.md](pisetup/README.md) for detailed multi-device setup
 
 ## 📁 Project Structure

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Set the system hostname (used by the /setup web page).
-# Installed root-owned to /usr/local/sbin/saw-set-hostname by install.sh, and
+# Installed root-owned to /usr/local/sbin/saw-set-hostname by install-pizero2w.sh, and
 # allowed via /etc/sudoers.d/stuffedanimalwar so the web app can run it without a password.
 # Part of StuffedAnimalWar by Jaemzware LLC
 
