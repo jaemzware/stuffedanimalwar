@@ -1,6 +1,6 @@
 {
     "server_url": "https://stuffedanimalwar.local",
     "camera_name": "paz USB Camera",
-    "endpoints": ["paz"],
+    "endpoints": ["pazcamera"],
     "verify_ssl": false
 }
