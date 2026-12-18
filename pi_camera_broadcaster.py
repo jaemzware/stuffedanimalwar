@@ -42,7 +42,8 @@ except ImportError:
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    force=True  # the import-time logging.warning() calls above already configured root at WARNING
 )
 logger = logging.getLogger(__name__)
 
