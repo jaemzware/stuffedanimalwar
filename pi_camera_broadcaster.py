@@ -559,9 +559,17 @@ class CameraBroadcaster:
         logger.info(f"Broadcasting to endpoints: {', '.join(self.endpoints)}")
         logger.info(f"Camera name: {self.camera_name}")
 
+        # The server scopes every socket to ONE endpoint via the ?endpoint= handshake
+        # query (index.js io.on('connection')). Without it, all camera events are ignored.
+        if len(self.endpoints) > 1:
+            logger.warning(f"Only one endpoint per connection is supported; using '{self.endpoints[0]}'")
+            self.endpoints = self.endpoints[:1]
+        sep = '&' if '?' in self.server_url else '?'
+        connect_url = f"{self.server_url}{sep}endpoint={self.endpoints[0]}"
+
         # Connect to Socket.io server
         await self.sio.connect(
-            self.server_url,
+            connect_url,
             transports=['websocket']
         )
 
