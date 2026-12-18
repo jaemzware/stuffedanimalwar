@@ -146,6 +146,29 @@ echo "[8/12] Generating SSL certificates..."
 cd "$SCRIPT_DIR"
 sudo -u jaemzware bash "$SCRIPT_DIR/generate-certs.sh"
 
+echo "[8.5/12] Creating .env for StuffedAnimalWar..."
+if [ ! -f "$SAW_DIR/.env" ]; then
+    cat > "$SAW_DIR/.env" << 'EOF'
+# StuffedAnimalWar Environment Configuration
+# nginx proxies to https://localhost:55556, so the service must serve https itself (see .env.example)
+USE_HTTPS=true
+SSL_KEY_PATH=./sslcert/key.pem
+SSL_CERT_PATH=./sslcert/cert.pem
+CRUD_PASSWORD=stuffedanimal
+# Max upload size per file in MB (see .env.example). The Pi Zero 2 W's WiFi is slow, so keep it at 500.
+MEDIA_UPLOAD_MAX_MB=500
+EOF
+    chown jaemzware:jaemzware "$SAW_DIR/.env"
+    chmod 600 "$SAW_DIR/.env"
+    echo "  - Created .env (MEDIA_UPLOAD_MAX_MB=500)"
+else
+    CURRENT_MAX=$(grep -E '^MEDIA_UPLOAD_MAX_MB=' "$SAW_DIR/.env" | tail -1 | cut -d= -f2)
+    echo "  - .env already exists, leaving it as is (MEDIA_UPLOAD_MAX_MB=${CURRENT_MAX:-not set, defaults to 1024})"
+    if [ "$CURRENT_MAX" != "500" ]; then
+        echo "  - Recommended for the Pi Zero 2 W: MEDIA_UPLOAD_MAX_MB=500"
+    fi
+fi
+
 echo "[9/12] Configuring NetworkManager AP connection..."
 echo "  - Detected Pi model: $PI_TYPE"
 
