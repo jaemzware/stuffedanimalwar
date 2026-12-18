@@ -15,7 +15,7 @@ import ssl
 
 import socketio
 from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, VideoStreamTrack, RTCConfiguration, RTCIceServer
-from aiortc.contrib.media import MediaPlayer
+from aiortc.contrib.media import MediaPlayer, MediaRelay
 from aiortc.sdp import candidate_from_sdp
 from av import VideoFrame
 from fractions import Fraction
@@ -255,7 +255,10 @@ class CameraBroadcaster:
 
         # Track peer connections per endpoint
         self.peer_connections: Dict[str, Dict[str, RTCPeerConnection]] = {}
+        # One camera source, fanned out to every peer through a relay. Each peer gets its own
+        # proxy track, so closing a peer stops only its proxy, never the camera itself.
         self.video_track = None
+        self.relay = MediaRelay()
 
         # Setup Socket.io event handlers
         self.setup_socketio_handlers()
@@ -378,11 +381,11 @@ class CameraBroadcaster:
             self.peer_connections[endpoint] = {}
         self.peer_connections[endpoint][peer_id] = pc
 
-        # Add video track
-        if not self.video_track:
+        # Add video track (camera opens on first viewer, see _release_camera_if_idle for closing)
+        if not self.video_track or self.video_track.readyState == "ended":
             self.video_track = PiCameraTrack()
 
-        pc.addTrack(self.video_track)
+        pc.addTrack(self.relay.subscribe(self.video_track))
         logger.info(f"Added video track to peer connection for {endpoint}/{peer_id}")
 
         # Setup event handlers
@@ -410,10 +413,16 @@ class CameraBroadcaster:
 
         return pc
 
+    @property
+    def my_id(self):
+        """Our socket id as the server and browsers see it (the namespace sid).
+        self.sio.sid is the Engine.IO transport id, which no one else ever sees."""
+        return self.sio.get_sid('/')
+
     def _should_offer(self, peer_id: str) -> bool:
         """Same rule as template-camera.html ensurePeerConnection():
         exactly one side of each pair offers - the one with the LOWER socket id."""
-        return bool(self.sio.sid) and self.sio.sid < peer_id
+        return bool(self.my_id) and self.my_id < peer_id
 
     async def _send_offer(self, endpoint: str, peer_id: str):
         pc = await self.create_peer_connection(endpoint, peer_id)
@@ -431,7 +440,7 @@ class CameraBroadcaster:
 
     async def ensure_peer_connection(self, endpoint: str, peer_id: str):
         """Offer to peer_id if we're the lower id and have no live connection; otherwise wait for its offer."""
-        if not peer_id or peer_id == self.sio.sid:
+        if not peer_id or peer_id == self.my_id:
             return
         existing = self.peer_connections.get(endpoint, {}).get(peer_id)
         if existing and existing.signalingState != "closed":
@@ -450,7 +459,7 @@ class CameraBroadcaster:
     async def handle_roster_request(self, endpoint: str, data: dict):
         """A peer (usually a browser that just joined) wants to know who is here."""
         peer_id = data.get("userId")
-        if not peer_id or peer_id == self.sio.sid:
+        if not peer_id or peer_id == self.my_id:
             return
         if data.get("reset"):
             await self.cleanup_peer_connection(endpoint, peer_id)
@@ -467,10 +476,10 @@ class CameraBroadcaster:
     async def handle_reconnect_request(self, endpoint: str, data: dict):
         """Handle reconnect request from existing peer"""
         peer_id = data.get("userId")
-        if not peer_id or peer_id == self.sio.sid:
+        if not peer_id or peer_id == self.my_id:
             return
         target = data.get("to")
-        if target and target != "broadcast" and target != self.sio.sid:
+        if target and target != "broadcast" and target != self.my_id:
             return
         logger.info(f"Reconnect request from {endpoint}/{peer_id}")
         await self.cleanup_peer_connection(endpoint, peer_id)
@@ -481,7 +490,7 @@ class CameraBroadcaster:
         a colliding offer of ours is discarded in favour of theirs."""
         peer_id = data.get("from")
         offer = data.get("offer")
-        if not peer_id or not offer:
+        if not peer_id or not offer or peer_id == self.my_id:
             return
 
         logger.info(f"Received offer from {endpoint}/{peer_id}")
@@ -565,11 +574,22 @@ class CameraBroadcaster:
 
     async def cleanup_peer_connection(self, endpoint: str, peer_id: str):
         """Clean up a peer connection"""
-        if endpoint in self.peer_connections and peer_id in self.peer_connections[endpoint]:
-            pc = self.peer_connections[endpoint][peer_id]
-            await pc.close()
-            del self.peer_connections[endpoint][peer_id]
-            logger.info(f"Cleaned up peer connection for {endpoint}/{peer_id}")
+        # Remove before closing: close() fires connectionstatechange, which calls back in here
+        pc = self.peer_connections.get(endpoint, {}).pop(peer_id, None)
+        if pc is None:
+            return
+        await pc.close()
+        logger.info(f"Cleaned up peer connection for {endpoint}/{peer_id}")
+        self._release_camera_if_idle()
+
+    def _release_camera_if_idle(self):
+        """Turn the camera off when no viewer is left; the next viewer reopens it."""
+        if any(self.peer_connections.values()):
+            return
+        if self.video_track:
+            self.video_track.stop()
+            self.video_track = None
+            logger.info("No viewers left, camera off")
 
     async def start(self):
         """Start the broadcaster"""
