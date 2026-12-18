@@ -90,6 +90,16 @@ ping -c 3 8.8.8.8        # confirm internet access
 
 **macOS: `ssh: connect to host stuffedanimalwar.local port 22: Undefined error: 0`?** macOS is blocking your terminal app from the local network. Go to **System Settings → Privacy & Security → Local Network**, enable the app you're running `ssh` from (Terminal, iTerm, WebStorm, VS Code, etc.), then quit and reopen it.
 
+**`Host key for stuffedanimalwar.local has changed` / `Host key verification failed`?** Expected when you connect to a different Pi than before (or the same Pi after re-flashing): every Pi answers to `stuffedanimalwar.local` but has its own SSH key, and your computer remembers the old one in `~/.ssh/known_hosts`. Remove all of its saved entries for that name, then connect again and answer `yes` to trust the new key:
+
+```bash
+ssh-keygen -R stuffedanimalwar.local
+ssh-keygen -R 10.42.0.1      # only if you have also SSH'd in by the AP address
+ssh jaemzware@stuffedanimalwar.local
+```
+
+(Pi 4 / Pi 5 installs use their own hostname, e.g. `ssh-keygen -R marginalway.local`.) Only do this when you know you switched Pis or re-flashed; otherwise a changed key can mean something else is answering to that name.
+
 ### 3. Install Git and Clone Repositories
 
 ```bash
