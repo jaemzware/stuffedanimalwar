@@ -1828,6 +1828,9 @@ io.on('connection', function(socket){
         if (!isValidEndpoint(endpoint)) return;
         tempMedia.requestUpload(socket, endpoint, uploadRequestMsgObject);
     });
+    socket.on('mediauploadcancel', (cancelMsgObject) => {
+        tempMedia.cancelUpload(socket, cancelMsgObject);
+    });
     socket.on('mediadownloaded', (downloadedMsgObject) => {
         tempMedia.downloadComplete(socket, downloadedMsgObject && downloadedMsgObject.MEDIAFILENAME);
     });

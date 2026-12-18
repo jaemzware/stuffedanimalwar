@@ -61,7 +61,7 @@ let io = null;
 let getRoomCount = () => 0;
 
 // Upload queue (all rooms): the active slot plus waiting requests
-let activeSlot = null;      // { token, socketId, endpoint, kind, size, started, startTimer }
+let activeSlot = null;      // { token, requestId, socketId, endpoint, kind, size, started, startTimer }
 const waitingQueue = [];    // [{ requestId, socketId, endpoint, kind, size, mimetype }]
 
 // filename -> { endpoint, sockets: Set<socketId>, safetyTimer }
@@ -202,7 +202,7 @@ function grantNext() {
             continue;
         }
         const token = crypto.randomBytes(16).toString('hex');
-        activeSlot = { token, socketId: req.socketId, endpoint: req.endpoint, kind: req.kind, size: req.size, started: false };
+        activeSlot = { token, requestId: req.requestId, socketId: req.socketId, endpoint: req.endpoint, kind: req.kind, size: req.size, started: false };
         activeSlot.startTimer = setTimeout(() => {
             if (activeSlot && activeSlot.token === token && !activeSlot.started) {
                 console.log(`[TEMPMEDIA] Upload slot for ${req.socketId} expired before upload started`);
@@ -246,6 +246,25 @@ function requestUpload(socket, endpoint, msg) {
         emitQueuePositions();
     } else {
         grantNext();
+    }
+}
+
+// Called on 'mediauploadcancel': drop this socket's request from the line, or give back
+// a slot it was granted but has not started using. An upload already sending is cancelled
+// by the browser aborting the HTTP request (the upload route then cleans up).
+function cancelUpload(socket, msg) {
+    const requestId = String((msg && msg.requestId) || '');
+    if (!requestId) return;
+    const i = waitingQueue.findIndex(r => r.socketId === socket.id && r.requestId === requestId);
+    if (i !== -1) {
+        waitingQueue.splice(i, 1);
+        console.log(`[TEMPMEDIA] Upload request cancelled by ${socket.id} while waiting. ${waitingQueue.length} waiting`);
+        emitQueuePositions();
+        return;
+    }
+    if (activeSlot && activeSlot.socketId === socket.id && activeSlot.requestId === requestId && !activeSlot.started) {
+        console.log(`[TEMPMEDIA] Upload slot handed back by ${socket.id} before upload started`);
+        releaseSlot(activeSlot.token);
     }
 }
 
@@ -346,6 +365,7 @@ module.exports = {
     formatLimit,
     init,
     requestUpload,
+    cancelUpload,
     claimSlot,
     releaseSlot,
     storageProblem,

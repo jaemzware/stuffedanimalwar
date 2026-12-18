@@ -735,64 +735,34 @@ function writeMediaUploadSection() {
 
     document.write("<div class='section-content' id='uploads-content' style='display:none; padding: 10px 0;'>");
 
-    // Side-by-side container for photo and video uploads
-    document.write("<div style='display: flex; gap: 15px; flex-wrap: wrap;'>");
-
-    // Photo Upload (left side)
-    document.write("<div id='fileUploadContainer' class='upload-container' style='flex: 1; min-width: 200px;'>");
-        document.write("<form id=\"uploadForm\" enctype=\"multipart/form-data\" class='upload-form'>");
+    // One upload form for photos and videos (the type is worked out from the chosen file)
+    document.write("<div id='mediaUploadContainer' class='upload-container'>");
+        document.write("<form id=\"mediaUploadForm\" enctype=\"multipart/form-data\" class='upload-form'>");
             document.write("<div style='padding: 6px 0; margin-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.1);'>");
-                document.write("<span style='font-size: 14px; margin-right: 6px;'>📸</span>");
-                document.write("<span style='font-size: 13px; font-weight: 600; color: #fff;'>Photo</span>");
+                document.write("<span style='font-size: 14px; margin-right: 6px;'>📸🎥</span>");
+                document.write("<span style='font-size: 13px; font-weight: 600; color: #fff;'>Photo or Video</span>");
             document.write("</div>");
             document.write("<div class='upload-content' style='display: flex; align-items: center; gap: 8px; flex-wrap: wrap;'>");
-                document.write("<label for='imageFileInput' class='file-input-wrapper' style='flex: 1; min-width: 120px;'>");
-                    document.write("<input type=\"file\" id='imageFileInput' name=\"image\" accept=\"image/*\" required class='file-input'>");
+                document.write("<label for='mediaFileInput' class='file-input-wrapper' style='flex: 1; min-width: 120px;'>");
+                    document.write("<input type=\"file\" id='mediaFileInput' name=\"media\" accept=\"image/*,video/*\" required class='file-input'>");
                     document.write("<div class='file-input-button' style='padding: 6px 10px; font-size: 12px;'>");
                         document.write("<span class='file-input-icon'>📁</span>");
                         document.write("<span class='file-input-text'>Choose</span>");
                     document.write("</div>");
-                    document.write("<div class='file-input-label' id='imageFileName' style='font-size: 11px;'>No file</div>");
+                    document.write("<div class='file-input-label' id='mediaFileName' style='font-size: 11px;'>No file</div>");
                 document.write("</label>");
                 document.write("<button type=\"submit\" class='upload-submit-button' style='padding: 6px 12px; font-size: 12px;'>");
                     document.write("<span class='upload-submit-icon'>⬆</span>");
                 document.write("</button>");
+                document.write("<button type=\"button\" id='mediaUploadCancel' class='upload-cancel-button' title='Cancel upload' style='display: none; padding: 6px 12px; font-size: 12px;'>Cancel</button>");
             document.write("</div>");
             document.write("<div class='upload-progress' style='margin-top: 6px;'>");
-                document.write("<div id=\"progressIndicator\" class='progress-text' style='font-size: 10px;'>Ready</div>");
-                document.write("<div class='progress-bar-container' style='height: 3px;'><div id='imageProgressBar' class='progress-bar'></div></div>");
+                document.write("<div id=\"mediaProgressIndicator\" class='progress-text' style='font-size: 10px;'>Ready</div>");
+                document.write("<div class='progress-bar-container' style='height: 3px;'><div id='mediaProgressBar' class='progress-bar'></div></div>");
             document.write("</div>");
         document.write("</form>");
     document.write("</div>");
 
-    // Video Upload (right side)
-    document.write("<div id='videoUploadContainer' class='upload-container' style='flex: 1; min-width: 200px;'>");
-        document.write("<form id=\"videoUploadForm\" enctype=\"multipart/form-data\" class='upload-form'>");
-            document.write("<div style='padding: 6px 0; margin-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.1);'>");
-                document.write("<span style='font-size: 14px; margin-right: 6px;'>🎥</span>");
-                document.write("<span style='font-size: 13px; font-weight: 600; color: #fff;'>Video</span>");
-            document.write("</div>");
-            document.write("<div class='upload-content' style='display: flex; align-items: center; gap: 8px; flex-wrap: wrap;'>");
-                document.write("<label for='videoFileInput' class='file-input-wrapper' style='flex: 1; min-width: 120px;'>");
-                    document.write("<input type=\"file\" id='videoFileInput' name=\"video\" accept=\"video/*\" required class='file-input'>");
-                    document.write("<div class='file-input-button' style='padding: 6px 10px; font-size: 12px;'>");
-                        document.write("<span class='file-input-icon'>📁</span>");
-                        document.write("<span class='file-input-text'>Choose</span>");
-                    document.write("</div>");
-                    document.write("<div class='file-input-label' id='videoFileName' style='font-size: 11px;'>No file</div>");
-                document.write("</label>");
-                document.write("<button type=\"submit\" class='upload-submit-button' style='padding: 6px 12px; font-size: 12px;'>");
-                    document.write("<span class='upload-submit-icon'>⬆</span>");
-                document.write("</button>");
-            document.write("</div>");
-            document.write("<div class='upload-progress' style='margin-top: 6px;'>");
-                document.write("<div id=\"videoProgressIndicator\" class='progress-text' style='font-size: 10px;'>Ready</div>");
-                document.write("<div class='progress-bar-container' style='height: 3px;'><div id='videoProgressBar' class='progress-bar'></div></div>");
-            document.write("</div>");
-        document.write("</form>");
-    document.write("</div>");
-
-    document.write("</div>"); // Close flex container
     document.write("</div>"); // Close uploads-content
     document.write("</div>"); // Close section-container
 }

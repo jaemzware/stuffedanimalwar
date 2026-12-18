@@ -822,64 +822,34 @@ $('#selectsongs').change(function(){
         changeAudio(songToPlay);
     }
 });
-//IMAGE AND VIDEO UPLOAD FORM SUBMISSION
-// Handle file selection for image upload
-$('#imageFileInput').on('change', function(e) {
+//PHOTO/VIDEO UPLOAD FORM SUBMISSION (one form for both; the kind comes from the file)
+$('#mediaFileInput').on('change', function(e) {
     const file = e.target.files[0];
-    const fileNameDisplay = document.getElementById('imageFileName');
-    if (file) {
-        fileNameDisplay.textContent = file.name;
-    } else {
-        fileNameDisplay.textContent = 'No file selected';
-    }
+    document.getElementById('mediaFileName').textContent = file ? file.name : 'No file selected';
 });
 
-$('#uploadForm').on('submit', function (e) {
+$('#mediaUploadForm').on('submit', function (e) {
     e.preventDefault();
-    const file = e.target.elements.image.files[0];
+    const file = e.target.elements.media.files[0];
     if (!file) {
         alert('Please select a file.');
         return;
     }
-    const imageTypeProblem = mediaUploadTypeProblem('image', file);
-    if (imageTypeProblem) {
-        alert(imageTypeProblem);
+    const kind = mediaUploadKindOf(file);
+    if (!kind) {
+        alert(mediaUploadTypeProblem(null, file));
+        return;
+    }
+    const typeProblem = mediaUploadTypeProblem(kind, file);
+    if (typeProblem) {
+        alert(typeProblem);
         return;
     }
     if (file.size > mediaUploadMaxBytes) {
         alert('File size must be ' + mediaUploadMaxLabel + ' or less.');
         return;
     }
-    startMediaUpload('image', file);
-});
-// Handle file selection for video upload
-$('#videoFileInput').on('change', function(e) {
-    const file = e.target.files[0];
-    const fileNameDisplay = document.getElementById('videoFileName');
-    if (file) {
-        fileNameDisplay.textContent = file.name;
-    } else {
-        fileNameDisplay.textContent = 'No file selected';
-    }
-});
-
-$('#videoUploadForm').on('submit', function (e) {
-    e.preventDefault();
-    const file = e.target.elements.video.files[0];
-    if (!file) {
-        alert('Please select a file.');
-        return;
-    }
-    const videoTypeProblem = mediaUploadTypeProblem('video', file);
-    if (videoTypeProblem) {
-        alert(videoTypeProblem);
-        return;
-    }
-    if (file.size > mediaUploadMaxBytes) {
-        alert('File size must be ' + mediaUploadMaxLabel + ' or less.');
-        return;
-    }
-    startMediaUpload('video', file);
+    startMediaUpload(kind, file);
 });
 //VIDEO PLAYER HTML EVENTS
 // When a video ends, stop it and rewind to the start instead of playing the next one
@@ -3038,10 +3008,26 @@ function releaseUploadedMediaOnClearChat() {
 }
 
 // Allowed upload types (same list the server enforces): by extension, plus the browser-reported type if any
-function mediaUploadTypeProblem(kind, file) {
-    const allowed = mediaUploadTypes[kind] || [];
+function mediaUploadExtension(file) {
     const dot = file.name.lastIndexOf('.');
-    const ext = dot === -1 ? '' : file.name.slice(dot + 1).toLowerCase();
+    return dot === -1 ? '' : file.name.slice(dot + 1).toLowerCase();
+}
+
+// 'image' or 'video' from the file's extension, or null if it is neither allowed kind
+function mediaUploadKindOf(file) {
+    const ext = mediaUploadExtension(file);
+    if ((mediaUploadTypes.image || []).indexOf(ext) !== -1) return 'image';
+    if ((mediaUploadTypes.video || []).indexOf(ext) !== -1) return 'video';
+    return null;
+}
+
+function mediaUploadTypeProblem(kind, file) {
+    const ext = mediaUploadExtension(file);
+    if (!kind) {
+        return (ext ? '.' + ext : 'That') + ' file type is not supported. Allowed photo types: ' +
+            (mediaUploadTypes.image || []).join(', ') + '. Allowed video types: ' + (mediaUploadTypes.video || []).join(', ') + '.';
+    }
+    const allowed = mediaUploadTypes[kind] || [];
     if (allowed.indexOf(ext) === -1) {
         return (ext ? '.' + ext : 'That') + ' file type is not supported. Allowed ' + kind + ' types: ' + allowed.join(', ') + '.';
     }
@@ -3062,15 +3048,13 @@ $(function() {
         const mimes = exts.map(function(ext) { return mimeTypes[ext]; }).filter(function(m, i, all) { return m && all.indexOf(m) === i; });
         return mimes.concat(exts.map(function(ext) { return '.' + ext; })).join(',');
     };
-    $('#imageFileInput').attr('accept', acceptFor('image'));
-    $('#videoFileInput').attr('accept', acceptFor('video'));
+    $('#mediaFileInput').attr('accept', acceptFor('image') + ',' + acceptFor('video'));
 });
 
 // UPLOADING: ask the server for a slot; it answers queued (place in line), granted (token), or rejected
+// The single upload form's elements (kind is kept in the signatures for the callers)
 function uploadUi(kind) {
-    return kind === 'image'
-        ? { form: 'uploadForm', text: 'progressIndicator', bar: 'imageProgressBar', fileName: 'imageFileName' }
-        : { form: 'videoUploadForm', text: 'videoProgressIndicator', bar: 'videoProgressBar', fileName: 'videoFileName' };
+    return { form: 'mediaUploadForm', text: 'mediaProgressIndicator', bar: 'mediaProgressBar', fileName: 'mediaFileName' };
 }
 
 function setUploadStatus(kind, text, percent) {
@@ -3081,7 +3065,11 @@ function setUploadStatus(kind, text, percent) {
 
 function setUploadFormBusy(kind, busy) {
     $('#' + uploadUi(kind).form).find('button[type=submit]').prop('disabled', busy);
+    $('#mediaUploadCancel').toggle(busy);
 }
+
+// Resets the status line a few seconds after an upload ends; cleared if a new upload starts first
+let uploadStatusResetTimer = null;
 
 function endUploadRequest(requestId, succeeded) {
     const request = pendingUploadRequests.get(requestId);
@@ -3089,7 +3077,8 @@ function endUploadRequest(requestId, succeeded) {
     pendingUploadRequests.delete(requestId);
     setUploadFormBusy(request.kind, false);
     const ui = uploadUi(request.kind);
-    setTimeout(function() {
+    clearTimeout(uploadStatusResetTimer);
+    uploadStatusResetTimer = setTimeout(function() {
         if (succeeded) {
             document.getElementById(ui.form).reset();
             document.getElementById(ui.fileName).textContent = 'No file selected';
@@ -3101,6 +3090,7 @@ function endUploadRequest(requestId, succeeded) {
 function startMediaUpload(kind, file) {
     const requestId = Date.now().toString(36) + Math.random().toString(36).slice(2);
     pendingUploadRequests.set(requestId, { kind: kind, file: file });
+    clearTimeout(uploadStatusResetTimer);
     setUploadFormBusy(kind, true);
     setUploadStatus(kind, 'Requesting upload...', 0);
     socket.emit('mediauploadrequest', { requestId: requestId, kind: kind, size: file.size, mimetype: file.type, filename: file.name });
@@ -3132,6 +3122,7 @@ function onMediaUploadGranted(msg) {
 
     const xhr = new XMLHttpRequest();
     request.xhr = xhr;
+    request.token = msg.token;
     xhr.upload.onprogress = function(event) {
         if (event.lengthComputable) {
             const percentComplete = (event.loaded / event.total) * 100;
@@ -3160,6 +3151,21 @@ function onMediaUploadGranted(msg) {
     xhr.open('POST', '/' + uploadEvent + '?token=' + encodeURIComponent(msg.token) + '&alias=' + encodeURIComponent(alias), true);
     xhr.send(formData);
 }
+
+// Cancel: leave the line, hand back an unused slot, or stop an upload that is sending.
+// Aborting the HTTP request makes the server delete the partial file and let the next person in.
+function cancelMediaUpload() {
+    pendingUploadRequests.forEach(function(request, requestId) {
+        socket.emit('mediauploadcancel', { requestId: requestId });
+        if (request.xhr) {
+            request.xhr.abort();
+            if (request.token) localUploadFiles.delete(request.token);
+        }
+        setUploadStatus(request.kind, 'Upload cancelled', 0);
+        endUploadRequest(requestId, false);
+    });
+}
+$('#mediaUploadCancel').on('click', cancelMediaUpload);
 
 // Lost the socket: the server dropped us from the upload queue, so stop waiting
 // (an upload already being sent over HTTP keeps going)

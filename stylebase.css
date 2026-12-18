@@ -743,6 +743,20 @@ div.seattlenativelinks{
     font-size: 18px;
 }
 
+.upload-cancel-button {
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #e53935 0%, #c62828 100%);
+    color: white;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(229, 57, 53, 0.4);
+}
+
+.upload-cancel-button:hover {
+    background: linear-gradient(135deg, #ef5350 0%, #e53935 100%);
+}
+
 .upload-submit-text {
     font-size: 16px;
 }
