@@ -107,3 +107,7 @@ deploy*
 
 # Thumbnail cache
 .thumbcache/
+
+# Ephemeral media uploads (deleted automatically by the server)
+tempmedia/*
+!tempmedia/TEMPMEDIA.md

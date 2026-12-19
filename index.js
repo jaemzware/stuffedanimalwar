@@ -23,7 +23,13 @@ const express = require('express');
 const NodeID3 = require('node-id3');
 const app = express();
 const multer = require('multer');
-const upload = multer({ storage: multer.memoryStorage() });
+const tempMedia = require('./tempmedia');
+// Uploads stream straight to disk (tempmedia/) so memory use stays flat regardless of file size.
+// Written under a dot-prefixed temporary name (not served by express.static) until finalized.
+const uploadDiskStorage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, tempMedia.TEMPMEDIA_DIR),
+    filename: (req, file, cb) => cb(null, `.upload-${req.mediaSlot.token}.part`)
+});
 const server = useHttps ? https.createServer(options, app) : http.createServer(app);
 const { Server } = require("socket.io");
 const io = new Server(server, {
@@ -441,10 +447,14 @@ const stuffedAnimalWarVoiceAnswerSocketEvent = 'voiceanswer';
 const stuffedAnimalWarVoiceIceCandidateSocketEvent = 'voiceicecandidate';
 const stuffedAnimalWarAudioControlSocketEvent = 'audiocontrol';
 const stuffedAnimalWarVideoControlSocketEvent = 'videocontrol';
+const stuffedAnimalWarPresentMediaSocketEvent = 'presentmedia';
 const stuffedAnimalWarPageCounters = stuffedAnimalWarEndpoints.reduce((acc, page) => {
     acc[page] = 0; // Set each page name as a key with an initial value of 0
     return acc;
 }, {});
+
+// Ephemeral upload storage: clears leftovers from a previous run, then tracks downloads per room
+tempMedia.init({ io, getRoomCount: (endpoint) => stuffedAnimalWarPageCounters[endpoint] || 0 });
 
 // Track active camera broadcasters (for /camera-broadcaster page)
 const activeBroadcasters = new Map();
@@ -1020,6 +1030,9 @@ app.get('/:endpoint', ipBlockMiddleware, function(req, res, next){
         html = html.replace('{{MEDIA_OBJECT}}', JSON.stringify(configData.mediaObject, null, 2));
         html = html.replace('{{RESPONSES_OBJECT}}', JSON.stringify(configData.responsesObject, null, 2));
         html = html.replace('{{PASSWORD}}', configData.password || '');
+        html = html.replace('{{MEDIA_UPLOAD_MAX_BYTES}}', String(tempMedia.MAX_UPLOAD_BYTES));
+        html = html.replace('{{MEDIA_UPLOAD_MAX_LABEL}}', tempMedia.formatLimit(tempMedia.MAX_UPLOAD_BYTES));
+        html = html.replace('{{MEDIA_UPLOAD_TYPES}}', () => JSON.stringify(tempMedia.ALLOWED_EXTENSIONS));
         html = html.replace('{{SERVER_INSTANCE_ID}}', SERVER_INSTANCE_ID);
 
         if (usesSharedConfig) {
@@ -1062,58 +1075,105 @@ app.get('/:endpointcamera', ipBlockMiddleware, function(req, res, next){
 });
 
 // UPLOAD IMAGE/VIDEO: /:endpointuploadchatimage or /:endpointuploadchatvideo
-// Single multer pass for both suffixes - two separate app.post handlers on the
-// same path pattern would each run their own upload.any(), and the second one
-// would try to re-read a request body the first already drained, causing
-// busboy to throw "Unexpected end of form".
-app.post('/:endpointupload', upload.any(), (req, res) => {
+// The client must first get an upload slot over its socket ('mediauploadrequest'); only one
+// upload runs at a time across all rooms. The granted token is passed as ?token=.
+// The file streams to tempmedia/ (never held in memory), gets its permanent
+// ROOMNAME-ALIAS-timestamp.ext name, and only its filename/URL is broadcast to the room.
+// Clients download it from the same origin as the page (always https: served by this service,
+// or by Apache in front of it when USE_HTTPS=false) and confirm with 'mediadownloaded' so it can be deleted.
+app.post('/:endpointupload', (req, res) => {
     const full = req.params.endpointupload;
-    const clientIp = req.ip;
-    const chatPstString = new Date().toLocaleString("en-US", {timeZone: "America/Los_Angeles"});
-
+    let kind = null;
+    let uploadSocketEvent = null;
     if (full.endsWith(stuffedAnimalWarChatImageSocketEvent)) {
-        const endpoint = full.slice(0, -stuffedAnimalWarChatImageSocketEvent.length);
-        if (!isValidEndpoint(endpoint)) return res.status(404).json({ success: false, message: 'Invalid endpoint.' });
-        const file = (req.files || []).find(f => f.fieldname === 'image');
-        if (!file) return res.status(400).json({ success: false, message: 'No file uploaded.' });
-        const imageData = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
-        const sizeInBytes = Buffer.from(imageData.split(';base64,').pop(), 'base64').length;
-        const chatImageMsgObject = {
-            CHATCLIENTIMAGE: imageData,
-            CHATCLIENTUSER: '',
+        kind = 'image';
+        uploadSocketEvent = stuffedAnimalWarChatImageSocketEvent;
+    } else if (full.endsWith(stuffedAnimalWarChatVideoSocketEvent)) {
+        kind = 'video';
+        uploadSocketEvent = stuffedAnimalWarChatVideoSocketEvent;
+    } else {
+        return res.status(404).json({ success: false, message: 'Unknown upload endpoint.' });
+    }
+    const endpoint = full.slice(0, -uploadSocketEvent.length);
+    if (!isValidEndpoint(endpoint)) return res.status(404).json({ success: false, message: 'Invalid endpoint.' });
+
+    const slot = tempMedia.claimSlot(String(req.query.token || ''), endpoint, kind);
+    if (!slot) return res.status(409).json({ success: false, message: 'No upload slot for this request. Please try again.' });
+    req.mediaSlot = slot;
+    const tempPath = path.join(tempMedia.TEMPMEDIA_DIR, `.upload-${slot.token}.part`);
+
+    let finished = false;
+    const finish = (status, body) => {
+        if (finished) return;
+        finished = true;
+        tempMedia.releaseSlot(slot.token); // next uploader in the queue may start
+        if (!res.headersSent && !res.destroyed) res.status(status).json(body);
+    };
+    const fail = (status, message) => {
+        fs.unlink(tempPath, () => {});
+        finish(status, { success: false, message });
+    };
+    // Uploader went away mid-upload: drop the partial file and free the slot
+    res.on('close', () => {
+        if (!finished) {
+            console.log(`[TEMPMEDIA] Upload to ${endpoint} aborted by client`);
+            fail(499, 'Upload aborted.');
+        }
+    });
+
+    const declaredLength = Number(req.headers['content-length']);
+    // Re-check free space now that the bytes are arriving (size limit was checked when the slot was granted)
+    const problem = tempMedia.freeSpaceProblem(Number.isFinite(declaredLength) && declaredLength > 0 ? declaredLength : slot.size);
+    if (problem) return fail(507, problem);
+
+    const upload = multer({
+        storage: uploadDiskStorage,
+        // The slot was granted for this exact size; never write more than that
+        limits: { files: 1, fileSize: Math.min(slot.size + 1024, tempMedia.MAX_UPLOAD_BYTES) }
+    }).single(kind);
+
+    upload(req, res, (err) => {
+        if (finished) return;
+        if (err) {
+            console.error(`[TEMPMEDIA] Upload to ${endpoint} failed:`, err.message);
+            return fail(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400, err.code === 'LIMIT_FILE_SIZE' ? 'File is larger than announced.' : 'Upload failed.');
+        }
+        const file = req.file;
+        if (!file) return fail(400, 'No file uploaded.');
+        // Allowed type by name, then by the file's actual first bytes
+        const badType = tempMedia.typeProblem(kind, file.originalname, file.mimetype) || tempMedia.contentProblem(file.path, file.originalname);
+        if (badType) {
+            console.log(`[TEMPMEDIA] Refused ${kind} upload "${file.originalname}" (${file.mimetype}): ${badType}`);
+            return fail(415, badType);
+        }
+
+        let stored;
+        try {
+            stored = tempMedia.finalizeUpload(file, endpoint, req.query.alias, slot.socketId);
+        } catch (e) {
+            console.error('[TEMPMEDIA] Failed to store upload:', e.message);
+            return fail(500, 'Could not store the upload.');
+        }
+
+        const clientIp = req.ip;
+        const chatPstString = new Date().toLocaleString("en-US", {timeZone: "America/Los_Angeles"});
+        const chatMediaMsgObject = {
+            MEDIAFILENAME: stored.filename,
+            MEDIAPATH: stored.url,
+            MEDIASIZE: file.size,
+            MEDIAMIMETYPE: file.mimetype,
+            MEDIAUPLOADTOKEN: slot.token, // lets the uploader recognize its own upload and use its local copy
+            CHATCLIENTUSER: String(req.query.alias || ''),
             CHATSERVERUSER: clientIp,
             CHATSERVERDATE: chatPstString,
             CHATUSERCOUNT: stuffedAnimalWarPageCounters[endpoint],
             CHATSERVERENDPOINT: endpoint,
             CHATSERVERPORT: listenPort
         };
-        console.log(`CHATSERVERENDPOINT:${endpoint} CHATSERVERPORT: ${listenPort} CHATSERVERUSER: ${clientIp} CHATSERVERDATE: ${chatPstString} RAW IMAGE UPLOAD ${sizeInBytes} BYTES`);
-        io.emit(endpoint + stuffedAnimalWarChatImageSocketEvent, chatImageMsgObject);
-        return res.status(200).json({ success: true, message: 'Image uploaded and broadcasted.' });
-    }
-
-    if (full.endsWith(stuffedAnimalWarChatVideoSocketEvent)) {
-        const endpoint = full.slice(0, -stuffedAnimalWarChatVideoSocketEvent.length);
-        if (!isValidEndpoint(endpoint)) return res.status(404).json({ success: false, message: 'Invalid endpoint.' });
-        const file = (req.files || []).find(f => f.fieldname === 'video');
-        if (!file) return res.status(400).json({ success: false, message: 'No file uploaded.' });
-        const videoData = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
-        const sizeInBytes = Buffer.from(videoData.split(';base64,').pop(), 'base64').length;
-        const chatVideoMsgObject = {
-            CHATCLIENTVIDEO: videoData,
-            CHATCLIENTUSER: '',
-            CHATSERVERUSER: clientIp,
-            CHATSERVERDATE: chatPstString,
-            CHATUSERCOUNT: stuffedAnimalWarPageCounters[endpoint],
-            CHATSERVERENDPOINT: endpoint,
-            CHATSERVERPORT: listenPort
-        };
-        console.log(`CHATSERVERENDPOINT:${endpoint} CHATSERVERPORT: ${listenPort} CHATSERVERUSER: ${clientIp} CHATSERVERDATE: ${chatPstString} RAW VIDEO UPLOAD ${sizeInBytes} BYTES`);
-        io.emit(endpoint + stuffedAnimalWarChatVideoSocketEvent, chatVideoMsgObject);
-        return res.status(200).json({ success: true, message: 'Video uploaded and broadcasted.' });
-    }
-
-    return res.status(404).json({ success: false, message: 'Unknown upload endpoint.' });
+        console.log(`CHATSERVERENDPOINT:${endpoint} CHATSERVERPORT: ${listenPort} CHATSERVERUSER: ${clientIp} CHATSERVERDATE: ${chatPstString} ${kind.toUpperCase()} UPLOAD ${stored.filename} ${file.size} BYTES`);
+        io.emit(endpoint + uploadSocketEvent, chatMediaMsgObject);
+        finish(200, { success: true, filename: stored.filename, message: `${kind} uploaded and broadcasted.` });
+    });
 });
 
 /**
@@ -1365,200 +1425,6 @@ app.post('/api/validate-resource', checkCrudAuth, async function(req, res){
             success: false,
             message: error.message
         });
-    }
-});
-
-/**
- * Image description via Anthropic Claude API
- */
-app.get('/api/describe-image', async (req, res) => {
-    try {
-        const imageUrl = req.query.url;
-        if (!imageUrl) {
-            return res.status(400).json({ error: 'URL parameter is required' });
-        }
-
-        const apiKey = process.env.ANTHROPIC_API_KEY;
-        if (!apiKey) {
-            return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' });
-        }
-
-        const requestBody = JSON.stringify({
-            model: "claude-sonnet-4-6",
-            max_tokens: 256,
-            messages: [
-                {
-                    role: "user",
-                    content: [
-                        {
-                            type: "image",
-                            source: {
-                                type: "url",
-                                url: imageUrl
-                            }
-                        },
-                        {
-                            type: "text",
-                            text: "Describe what you see in this image in one concise sentence (under 100 characters if possible)."
-                        }
-                    ]
-                }
-            ]
-        });
-
-        const response = await new Promise((resolve, reject) => {
-            const options = {
-                hostname: 'api.anthropic.com',
-                path: '/v1/messages',
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-api-key': apiKey,
-                    'anthropic-version': '2023-06-01'
-                }
-            };
-
-            const apiReq = https.request(options, (apiRes) => {
-                let data = '';
-                apiRes.on('data', chunk => data += chunk);
-                apiRes.on('end', () => {
-                    try {
-                        resolve(JSON.parse(data));
-                    } catch (e) {
-                        reject(new Error('Failed to parse API response'));
-                    }
-                });
-            });
-
-            apiReq.on('error', reject);
-            apiReq.write(requestBody);
-            apiReq.end();
-        });
-
-        if (response.error) {
-            console.error('Anthropic API error:', response.error);
-            return res.status(500).json({ error: response.error.message || 'API error' });
-        }
-
-        const description = response.content?.[0]?.text || 'No description available';
-        res.json({ description });
-
-    } catch (error) {
-        console.error('Error describing image:', error);
-        res.status(500).json({ error: error.message });
-    }
-});
-
-// Describe uploaded base64 image using Anthropic API
-app.post('/api/describe-image-base64', async (req, res) => {
-    try {
-        const { imageData } = req.body;
-        if (!imageData) {
-            return res.status(400).json({ error: 'imageData is required' });
-        }
-
-        const apiKey = process.env.ANTHROPIC_API_KEY;
-        if (!apiKey) {
-            return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' });
-        }
-
-        // Parse base64 data URI: "data:image/png;base64,..."
-        const matches = imageData.match(/^data:([^;]+);base64,(.+)$/);
-        if (!matches) {
-            return res.status(400).json({ error: 'Invalid base64 image format' });
-        }
-
-        let mediaType = matches[1];
-        let base64Data = matches[2];
-
-        // Anthropic API has a 5MB limit for base64 images
-        // Resize if the image is too large (using 4.5MB threshold for safety buffer)
-        const MAX_SIZE_BYTES = 4.5 * 1024 * 1024;
-        const imageSizeBytes = Buffer.from(base64Data, 'base64').length;
-
-        if (imageSizeBytes > MAX_SIZE_BYTES) {
-            console.log(`Image too large (${(imageSizeBytes / 1024 / 1024).toFixed(2)}MB), resizing...`);
-            try {
-                const imageBuffer = Buffer.from(base64Data, 'base64');
-                // Resize to max 2048px on longest side and convert to JPEG with 80% quality
-                const resizedBuffer = await sharp(imageBuffer)
-                    .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
-                    .jpeg({ quality: 80 })
-                    .toBuffer();
-
-                base64Data = resizedBuffer.toString('base64');
-                mediaType = 'image/jpeg';
-                console.log(`Resized image to ${(resizedBuffer.length / 1024 / 1024).toFixed(2)}MB`);
-            } catch (resizeError) {
-                console.error('Error resizing image:', resizeError);
-                return res.status(500).json({ error: 'Failed to resize large image' });
-            }
-        }
-
-        const requestBody = JSON.stringify({
-            model: "claude-sonnet-4-6",
-            max_tokens: 256,
-            messages: [
-                {
-                    role: "user",
-                    content: [
-                        {
-                            type: "image",
-                            source: {
-                                type: "base64",
-                                media_type: mediaType,
-                                data: base64Data
-                            }
-                        },
-                        {
-                            type: "text",
-                            text: "Describe what you see in this image in one concise sentence (under 100 characters if possible)."
-                        }
-                    ]
-                }
-            ]
-        });
-
-        const response = await new Promise((resolve, reject) => {
-            const options = {
-                hostname: 'api.anthropic.com',
-                path: '/v1/messages',
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-api-key': apiKey,
-                    'anthropic-version': '2023-06-01'
-                }
-            };
-
-            const apiReq = https.request(options, (apiRes) => {
-                let data = '';
-                apiRes.on('data', chunk => data += chunk);
-                apiRes.on('end', () => {
-                    try {
-                        resolve(JSON.parse(data));
-                    } catch (e) {
-                        reject(new Error('Failed to parse API response'));
-                    }
-                });
-            });
-
-            apiReq.on('error', reject);
-            apiReq.write(requestBody);
-            apiReq.end();
-        });
-
-        if (response.error) {
-            console.error('Anthropic API error:', response.error);
-            return res.status(500).json({ error: response.error.message || 'API error' });
-        }
-
-        const description = response.content?.[0]?.text || 'No description available';
-        res.json({ description });
-
-    } catch (error) {
-        console.error('Error describing base64 image:', error);
-        res.status(500).json({ error: error.message });
     }
 });
 
@@ -1951,6 +1817,22 @@ io.on('connection', function(socket){
             activeBroadcasters.delete(socket.id);
             io.emit('camera-broadcaster-unavailable', { broadcasterId: socket.id });
         }
+
+        // Leaves the upload queue, counts as having downloaded any pending media,
+        // and deletes the room's uploads if it was the last one out
+        tempMedia.socketDisconnected(socket, endpoint);
+    });
+
+    // EPHEMERAL MEDIA UPLOADS (see tempmedia.js)
+    socket.on('mediauploadrequest', (uploadRequestMsgObject) => {
+        if (!isValidEndpoint(endpoint)) return;
+        tempMedia.requestUpload(socket, endpoint, uploadRequestMsgObject);
+    });
+    socket.on('mediauploadcancel', (cancelMsgObject) => {
+        tempMedia.cancelUpload(socket, cancelMsgObject);
+    });
+    socket.on('mediadownloaded', (downloadedMsgObject) => {
+        tempMedia.downloadComplete(socket, downloadedMsgObject && downloadedMsgObject.MEDIAFILENAME);
     });
 
     socket.on('error', function(errorMsgObject){
@@ -2027,6 +1909,11 @@ io.on('connection', function(socket){
     socket.on(endpoint + stuffedAnimalWarPresentImageSocketEvent, (presentImageMsgObject) => {
         statsLogger.recordEvent('presentImage', endpoint);
         sendPresentImageMessage(endpoint + stuffedAnimalWarPresentImageSocketEvent, presentImageMsgObject);
+    });
+    // Presentation Alias shows an uploaded image/video to everyone: only the generated filename travels
+    socket.on(endpoint + stuffedAnimalWarPresentMediaSocketEvent, (presentMediaMsgObject) => {
+        statsLogger.recordEvent('presentMedia', endpoint);
+        sendPresentImageMessage(endpoint + stuffedAnimalWarPresentMediaSocketEvent, presentMediaMsgObject);
     });
     socket.on(endpoint + stuffedAnimalWarAudioControlSocketEvent, (audioControlMsgObject) => {
         statsLogger.recordEvent('audioControl', endpoint);

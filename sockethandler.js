@@ -27,6 +27,7 @@ let chatVideoSocketEvent = null;
 let tapSocketEvent = null;
 let pathSocketEvent = null;
 let presentImageSocketEvent = null;
+let presentMediaSocketEvent = null;
 let connectSocketEvent = null;
 let disconnectSocketEvent = null;
 let socket = null;
@@ -39,6 +40,13 @@ let isApplyingRemoteVideoControl=false; // Prevent feedback loop when applying r
 let videoControlSocketEvent = null;
 // Unique id for this page so we can recognize our own audio/video control broadcasts when the server echoes them back
 const mediaControlSenderId = Date.now().toString(36) + Math.random().toString(36).slice(2);
+// EPHEMERAL MEDIA UPLOADS state (see the EPHEMERAL MEDIA UPLOADS section at the end of this file)
+let mediaUploadMaxBytes = 1024 * 1024 * 1024; // set by the page from MEDIA_UPLOAD_MAX_MB in the server's .env
+let mediaUploadMaxLabel = '1GB';
+let mediaUploadTypes = { image: ['jpg', 'jpeg', 'png', 'gif', 'webp'], video: ['mp4', 'm4v', 'mov', 'webm'] }; // set by the page from the server's allowlist (tempmedia.js)
+const uploadedMedia = new Map();          // generated filename -> { kind, filename, url, status, percent, xhr }
+const localUploadFiles = new Map();       // upload token -> File this browser uploaded (used instead of downloading it back)
+const pendingUploadRequests = new Map();  // requestId -> { kind, file } waiting for / using an upload slot
 //free form path drawing vars
 let isDrawing = false;
 let points = [];
@@ -83,148 +91,22 @@ function initializeSocketHandlers(){
         // Canvas-only now (RIP SVG path rendering)
         onBasePathSocketEvent(pathMsgObject);
     });
+    // Uploaded images/videos arrive as a filename + path; each client downloads its own copy (see EPHEMERAL MEDIA UPLOADS)
     socket.on(chatImageSocketEvent, function(chatImageMsgObject){
-        let chatServerDate = chatImageMsgObject.CHATSERVERDATE;
-        let chatServerUser = formatChatServerUserIp(chatImageMsgObject.CHATSERVERUSER);
-        let serverStamp = "["+chatServerDate+"]"; //ip and time stamp
-        //server date and user
-        $("<div>").prependTo("#messagesdiv").attr({
-            class: "right-aligned-container"
-        }).append(
-            $("<span>").attr({ class: "remoteChatClientUser" }).text("(" + chatServerUser + ")"),
-            $("<span>").attr({ class: "serverdate" }).text(" " + serverStamp) // Add a space for separation
-        );
-
-        var img = $("<img/>").attr({
-            src: chatImageMsgObject.CHATCLIENTIMAGE,
-            alt: chatServerUser + " " + chatImageMsgObject.CHATSERVERDATE,
-            class: "photosformthumbnail", // Optional: Add a class for styling the thumbnail
-            draggable: "false"
-        }).on("contextmenu", function(e) { e.preventDefault(); });
-
-        img.on("click", function () {
-            // Canvas-only (RIP SVG background)
-            $('#stuffedanimalwarcanvas').css('background-image', 'url(' + chatImageMsgObject.CHATCLIENTIMAGE + ')');
-            setBackgroundImage(chatImageMsgObject.CHATCLIENTIMAGE);
-        });
-
-        // Create container with image and description label
-        var imgContainer = $("<div>").attr({ class: "chat-image-container" });
-        var descLabel = $("<div>").attr({ class: "image-description" }).text("Analyzing image...");
-
-        imgContainer.append(img).append(descLabel);
-        imgContainer.prependTo("#messagesdiv");
-
-        // Call API to get image description
-        $.ajax({
-            url: '/api/describe-image-base64',
-            method: 'POST',
-            contentType: 'application/json',
-            data: JSON.stringify({ imageData: chatImageMsgObject.CHATCLIENTIMAGE }),
-            success: function(data) {
-                if (data.error) {
-                    descLabel.text("Error: " + data.error);
-                } else {
-                    descLabel.text(data.description || "No description available");
-                }
-            },
-            error: function(xhr) {
-                var errorMsg = xhr.responseJSON?.error || xhr.statusText || "API error";
-                descLabel.text("Error: " + errorMsg);
-            }
-        });
+        onUploadedMediaBroadcast('image', chatImageMsgObject);
     });
     socket.on(chatVideoSocketEvent, function(chatVideoMsgObject){
-        let chatServerDate = chatVideoMsgObject.CHATSERVERDATE;
-        let chatServerUser = formatChatServerUserIp(chatVideoMsgObject.CHATSERVERUSER);
-        let serverStamp = "["+chatServerDate+"]"; //ip and time stamp
-
-        //server date and user
-        $("<div>").prependTo("#messagesdiv").attr({
-            class: "right-aligned-container"
-        }).append(
-            $("<span>").attr({ class: "remoteChatClientUser" }).text("(" + chatServerUser + ")"),
-            $("<span>").attr({ class: "serverdate" }).text(" " + serverStamp) // Add a space for separation
-        );
-
-        // Create a video thumbnail container
-        var videoContainer = $("<div/>").attr({
-            class: "video-thumbnail-container"
-        });
-
-        // Create a video element with the first frame as a thumbnail
-        var video = $("<video/>").attr({
-            src: chatVideoMsgObject.CHATCLIENTVIDEO,
-            alt: chatClientUser + " " + chatVideoMsgObject.CHATSERVERDATE,
-            class: "video-thumbnail",
-            preload: "metadata",
-            muted: true,
-            width: "120", // Set appropriate thumbnail size
-            height: "80",
-            controlsList: "nodownload",
-            draggable: "false"
-        }).on("contextmenu", function(e) { e.preventDefault(); });
-
-        // Force the video to load its metadata and seek to the first frame
-        video.on('loadedmetadata', function() {
-            this.currentTime = 0.1; // Seek to 0.1 seconds to ensure we get an actual frame
-        });
-
-        // Add a play button overlay
-        var playButton = $("<div/>").attr({
-            class: "play-button-overlay"
-        }).html("▶️");
-
-        // Add click event to load video in existing player
-        videoContainer.on("click", function() {
-            const videoUrl = chatVideoMsgObject.CHATCLIENTVIDEO;
-
-            // Add to selectvideos dropdown if it doesn't exist
-            let $selectVideos = $('#selectvideos');
-            let optionExists = false;
-
-            $selectVideos.find('option').each(function() {
-                if ($(this).val() === videoUrl) {
-                    optionExists = true;
-                    return false; // break the loop
-                }
-            });
-
-            if (!optionExists) {
-                // Create a label from the datestamp and IP (using existing fields)
-                const videoLabel = formatChatServerUserIp(chatVideoMsgObject.CHATSERVERUSER) + " - " + chatVideoMsgObject.CHATSERVERDATE;
-
-                let newOption = $('<option>')
-                    .val(videoUrl)
-                    .text(videoLabel);
-
-                $selectVideos.append(newOption);
-            }
-
-            // Select the option
-            $selectVideos.val(videoUrl);
-
-            // Update the video source
-            $("#jaemzwaredynamicvideosource").attr("src", videoUrl);
-
-            // Get the video element and reload it
-            const videoPlayer = document.getElementById("jaemzwaredynamicvideoplayer");
-            videoPlayer.load();
-            videoPlayer.play();
-
-            // Optionally scroll to the video player or make it visible if needed
-            $('html, body').animate({
-                scrollTop: $("#jaemzwaredynamicvideoplayer").offset().top
-            }, 500);
-        });
-
-        // Append video and play button to container
-        videoContainer.append(video);
-        videoContainer.append(playButton);
-
-        // Prepend the video container to the #messagesdiv
-        videoContainer.prependTo("#messagesdiv");
+        onUploadedMediaBroadcast('video', chatVideoMsgObject);
     });
+    // Presentation Alias showed an uploaded image/video to everyone (by generated filename)
+    socket.on(presentMediaSocketEvent, function(presentMediaMsgObject){
+        onPresentMediaSocketEvent(presentMediaMsgObject);
+    });
+    // Upload queue: one upload at a time across all rooms
+    socket.on('mediauploadqueued', onMediaUploadQueued);
+    socket.on('mediauploadgranted', onMediaUploadGranted);
+    socket.on('mediauploadrejected', onMediaUploadRejected);
+    socket.on('disconnect', onMediaUploadSocketLost);
     socket.on(presentImageSocketEvent, function(presentImageMsgObject){
         console.log("PRESENTER IMAGE UPDATE:" + JSON.stringify(presentImageMsgObject));
         // Canvas-only (RIP SVG presenter)
@@ -315,6 +197,20 @@ function initializeSocketHandlers(){
         if(videoControlMsgObject.VIDEOCONTROLSENDERID === mediaControlSenderId) {
             // Our own broadcast echoed back by the server - we already applied it locally.
             return;
+        }
+        // Presentation Alias is controlling an uploaded video: use this client's own downloaded copy,
+        // or tell this client (only) that it doesn't have it
+        let uploadedFilename = videoControlMsgObject.VIDEOCONTROLMEDIAFILENAME;
+        if(uploadedFilename) {
+            let uploadedEntry = uploadedMedia.get(uploadedFilename);
+            if(!uploadedEntry || uploadedEntry.status !== 'ready') {
+                showUnavailableUploadedMediaNotice(uploadedFilename, 'video', uploadedEntry, action);
+                return;
+            }
+            if($('#jaemzwaredynamicvideosource').attr('src') !== uploadedEntry.url) {
+                loadUploadedVideo(uploadedEntry, true);
+            }
+            videoControlMsgObject.VIDEOCONTROLVIDEOURL = uploadedEntry.url;
         }
         if(videoPlayer) {
             // Set flag to prevent feedback loop (e.g., seek triggers seeked event which would re-broadcast)
@@ -625,26 +521,7 @@ function onBaseChatSocketEvent(chatMsgObject){
                     setBackgroundImage(chatClientMessage);
                 });
 
-                // Create a container for the image and its description
-                var imgContainer = $("<div>").attr({ class: "chat-image-container" });
-                var descLabel = $("<div>").attr({ class: "image-description" }).text("Analyzing image...");
-
-                imgContainer.append(img).append(descLabel);
-                imgContainer.prependTo("#messagesdiv");
-
-                // Call the API to get image description
-                $.get('/api/describe-image', { url: chatClientMessage })
-                    .done(function(data) {
-                        if (data.error) {
-                            descLabel.text("Error: " + data.error);
-                        } else {
-                            descLabel.text(data.description || "No description available");
-                        }
-                    })
-                    .fail(function(xhr) {
-                        var errorMsg = xhr.responseJSON?.error || xhr.statusText || "API error";
-                        descLabel.text("Error: " + errorMsg);
-                    });
+                $("<div>").attr({ class: "chat-image-container" }).append(img).prependTo("#messagesdiv");
             }
             else if((chatClientMessage.toLowerCase().endsWith(".mp3") || chatClientMessage.toLowerCase().endsWith(".flac")) && remoteChatClientUser.toLowerCase()===masterAlias.toLowerCase())
             {
@@ -945,150 +822,40 @@ $('#selectsongs').change(function(){
         changeAudio(songToPlay);
     }
 });
-//IMAGE AND VIDEO UPLOAD FORM SUBMISSION
-// Handle file selection for image upload
-$('#imageFileInput').on('change', function(e) {
+//PHOTO/VIDEO UPLOAD FORM SUBMISSION (one form for both; the kind comes from the file)
+$('#mediaFileInput').on('change', function(e) {
     const file = e.target.files[0];
-    const fileNameDisplay = document.getElementById('imageFileName');
-    if (file) {
-        fileNameDisplay.textContent = file.name;
-    } else {
-        fileNameDisplay.textContent = 'No file selected';
-    }
+    document.getElementById('mediaFileName').textContent = file ? file.name : 'No file selected';
 });
 
-$('#uploadForm').on('submit', function (e) {
+$('#mediaUploadForm').on('submit', function (e) {
     e.preventDefault();
-    const fileInput = e.target.elements.image;
-    const file = fileInput.files[0];
-
+    const file = e.target.elements.media.files[0];
     if (!file) {
         alert('Please select a file.');
-        e.preventDefault();
         return;
     }
-
-    // Check if the file is an image
-    if (!file.type.startsWith('image/')) {
-        alert('Please upload a valid image file.');
-        e.preventDefault();
+    const kind = mediaUploadKindOf(file);
+    if (!kind) {
+        alert(mediaUploadTypeProblem(null, file));
         return;
     }
-
-    // Optionally, check file size (e.g., 50MB limit)
-    const maxSize = 500 * 1024 * 1024; // 50MB
-    if (file.size > maxSize) {
-        alert('File size must be less than 500MB.');
-        e.preventDefault();
+    const typeProblem = mediaUploadTypeProblem(kind, file);
+    if (typeProblem) {
+        alert(typeProblem);
         return;
     }
-
-    const formData = new FormData();
-    formData.append('image', file);
-
-    const xhr = new XMLHttpRequest();
-
-    xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) {
-            const percentComplete = (event.loaded / event.total) * 100;
-            document.getElementById('progressIndicator').textContent = `${percentComplete.toFixed(0)}% uploaded`;
-            document.getElementById('imageProgressBar').style.width = `${percentComplete}%`;
-        }
-    };
-
-    xhr.onload = () => {
-        if (xhr.status === 200) {
-            document.getElementById('progressIndicator').textContent = 'Upload complete!';
-            document.getElementById('imageProgressBar').style.width = '100%';
-            setTimeout(() => {
-                document.getElementById('uploadForm').reset();
-                document.getElementById('imageFileName').textContent = 'No file selected';
-                document.getElementById('progressIndicator').textContent = 'Ready to upload';
-                document.getElementById('imageProgressBar').style.width = '0%';
-            }, 2000);
-        } else {
-            console.error('Image Upload failed.');
-            document.getElementById('progressIndicator').textContent = 'Upload failed';
-            document.getElementById('imageProgressBar').style.width = '0%';
-        }
-    };
-
-    xhr.open('POST', '/'+chatImageSocketEvent, true);
-    xhr.send(formData);
-});
-// Handle file selection for video upload
-$('#videoFileInput').on('change', function(e) {
-    const file = e.target.files[0];
-    const fileNameDisplay = document.getElementById('videoFileName');
-    if (file) {
-        fileNameDisplay.textContent = file.name;
-    } else {
-        fileNameDisplay.textContent = 'No file selected';
-    }
-});
-
-$('#videoUploadForm').on('submit', function (e) {
-    e.preventDefault();
-    const fileInput = e.target.elements.video;
-    const file = fileInput.files[0];
-
-    if (!file) {
-        alert('Please select a file.');
-        e.preventDefault();
+    if (file.size > mediaUploadMaxBytes) {
+        alert('File size must be ' + mediaUploadMaxLabel + ' or less.');
         return;
     }
-
-    // Check if the file is an image
-    if (!file.type.startsWith('video/')) {
-        alert('Please upload a valid image file.');
-        e.preventDefault();
-        return;
-    }
-
-    const maxSize = 500 * 1024 * 1024; // 50MB
-    if (file.size > maxSize) {
-        alert('File size must be less than 500MB.');
-        e.preventDefault();
-        return;
-    }
-
-    const formData = new FormData();
-    formData.append('video', file);
-
-    const xhr = new XMLHttpRequest();
-
-    xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) {
-            const percentComplete = (event.loaded / event.total) * 100;
-            document.getElementById('videoProgressIndicator').textContent = `${percentComplete.toFixed(0)}% uploaded`;
-            document.getElementById('videoProgressBar').style.width = `${percentComplete}%`;
-        }
-    };
-
-    xhr.onload = () => {
-        if (xhr.status === 200) {
-            document.getElementById('videoProgressIndicator').textContent = 'Upload complete!';
-            document.getElementById('videoProgressBar').style.width = '100%';
-            setTimeout(() => {
-                document.getElementById('videoUploadForm').reset();
-                document.getElementById('videoFileName').textContent = 'No file selected';
-                document.getElementById('videoProgressIndicator').textContent = 'Ready to upload';
-                document.getElementById('videoProgressBar').style.width = '0%';
-            }, 2000);
-        } else {
-            console.error('Video Upload failed.');
-            document.getElementById('videoProgressIndicator').textContent = 'Upload failed';
-            document.getElementById('videoProgressBar').style.width = '0%';
-        }
-    };
-
-    xhr.open('POST', '/'+chatVideoSocketEvent, true);
-    xhr.send(formData);
+    startMediaUpload(kind, file);
 });
 //VIDEO PLAYER HTML EVENTS
+// When a video ends, stop it and rewind to the start instead of playing the next one
 $('#jaemzwaredynamicvideoplayer').bind("ended", function(){
-    let currentFile = $(this).children(":first").attr('src');
-    PlayNextVideo(currentFile);
+    this.pause();
+    this.currentTime = 0;
 });
 //AUDIO PLAYER HTML EVENTS
 $('#jaemzwaredynamicaudioplayer').bind("ended", function(){
@@ -1188,6 +955,21 @@ $('#jaemzwaredynamicvideoplayer').on('volumechange', function(){
 $('#selectvideos').change(function(){
     let videoOption = $('#selectvideos option:selected');
     let videoToPlay = videoOption.attr("value");
+
+    // Uploaded video: play this browser's copy; Presentation Alias shares it by filename
+    let uploadedFilename = videoOption.attr('data-mediafilename');
+    if(uploadedFilename){
+        let uploadedEntry = uploadedMedia.get(uploadedFilename);
+        if(!uploadedEntry || uploadedEntry.status !== 'ready'){
+            showUnavailableUploadedMediaNotice(uploadedFilename, 'video', uploadedEntry);
+            return;
+        }
+        if(isPresentationAlias()){
+            emitPresentMedia('video', uploadedFilename);
+        }
+        loadUploadedVideo(uploadedEntry, false);
+        return;
+    }
     let poster = videoOption.attr("poster");
     changeMp4(videoToPlay,poster);
     let chatClientUser = $("#chatClientUser").val();
@@ -1272,6 +1054,7 @@ $('#clearchatbutton').on("click", function() {
 
 function clearChat(){
     $('#messagesdiv').empty();
+    releaseUploadedMediaOnClearChat();
 }
 
 function updateAnimalPreview(value) {
@@ -1439,8 +1222,13 @@ function emitVideoControl(action, data) {
         ...data
     };
 
-    if (action === 'play') {
-        let currentVideoUrl = $('#jaemzwaredynamicvideosource').attr('src');
+    let currentVideoUrl = $('#jaemzwaredynamicvideosource').attr('src');
+    let uploadedFilename = uploadedMediaFilenameForUrl(currentVideoUrl);
+    if (uploadedFilename) {
+        // Uploaded video: send its generated filename (blob URLs only exist in this browser),
+        // on every action so clients without it are told
+        videoControlObject.VIDEOCONTROLMEDIAFILENAME = uploadedFilename;
+    } else if (action === 'play') {
         videoControlObject.VIDEOCONTROLVIDEOURL = currentVideoUrl;
     }
 
@@ -2958,3 +2746,433 @@ async function createOfferForNewPeer() {
     }
 }
 //HTML EVENTS///////////////////////////////////////////////////////////////////////////HTML EVENTS////////////////////////HTML EVENTS//
+
+//EPHEMERAL MEDIA UPLOADS///////////////////////////////////////////////////////////////////////////EPHEMERAL MEDIA UPLOADS//
+// Uploaded images/videos are stored on the server under a generated name (ROOMNAME-ALIAS-timestamp.ext)
+// only until every client in the room at broadcast time has downloaded them. Each client keeps its
+// own copy as a blob URL. Clients who join later never get it and are told to ask for a re-upload.
+
+function isPresentationAlias() {
+    return ($('#chatClientUser').val() || '').toLowerCase() === masterAlias.toLowerCase();
+}
+
+// A notice in this client's chat only (never sent to the server)
+function showLocalMediaNotice(text) {
+    $("<span/>").attr("class", "medianotification").text(text).prependTo("#messagesdiv");
+}
+
+function showUnavailableUploadedMediaNotice(filename, kind, entry, action) {
+    let what = action ? 'The Presentation Alias sent "' + action + '" for' : 'The Presentation Alias shared';
+    if (entry && entry.status === 'downloading') {
+        showLocalMediaNotice('The ' + kind + ' uploaded (' + filename + ') has not completed downloading to your session. Please wait. You are at ' + entry.percent + '%.');
+    } else {
+        showLocalMediaNotice(what + ' the uploaded ' + kind + ' ' + filename + ', but it is not on your client. Ask for it to be re-uploaded if you want to see it.');
+    }
+}
+
+// Same origin as the page, so always https: the page is served over https either by this
+// service or by Apache in front of it (USE_HTTPS=false only means Apache handles the https)
+function uploadedMediaDownloadUrl(msg) {
+    return msg.MEDIAPATH;
+}
+
+function uploadedMediaFilenameForUrl(url) {
+    if (!url) return null;
+    for (const [filename, entry] of uploadedMedia) {
+        if (entry.url === url) return filename;
+    }
+    return null;
+}
+
+function uploadedVideoOption(filename) {
+    return $('#selectvideos option').filter(function() {
+        return $(this).attr('data-mediafilename') === filename;
+    });
+}
+
+// Tell the server this client is done with the file (downloaded, failed, or no longer wanted)
+function confirmMediaDownloaded(filename) {
+    socket.emit('mediadownloaded', { MEDIAFILENAME: filename });
+}
+
+function onUploadedMediaBroadcast(kind, msg) {
+    const filename = msg.MEDIAFILENAME;
+    if (!filename) return;
+    const entry = { kind: kind, filename: filename, url: null, status: 'downloading', percent: 0, xhr: null };
+    uploadedMedia.set(filename, entry);
+    const thumb = renderUploadedMediaThumbnail(kind, msg, entry);
+
+    // This browser uploaded it: use the local file instead of downloading it back
+    const localFile = localUploadFiles.get(msg.MEDIAUPLOADTOKEN);
+    if (localFile) {
+        localUploadFiles.delete(msg.MEDIAUPLOADTOKEN);
+        markUploadedMediaReady(entry, URL.createObjectURL(localFile), thumb);
+        confirmMediaDownloaded(filename);
+        return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    entry.xhr = xhr;
+    xhr.open('GET', uploadedMediaDownloadUrl(msg), true);
+    xhr.responseType = 'blob';
+    xhr.onprogress = function(event) {
+        const total = event.lengthComputable ? event.total : msg.MEDIASIZE;
+        if (total) {
+            entry.percent = Math.min(100, Math.floor(event.loaded / total * 100));
+            thumb.caption.text(filename + ' - downloading ' + entry.percent + '%');
+        }
+    };
+    xhr.onload = function() {
+        entry.xhr = null;
+        if (xhr.status === 200) {
+            markUploadedMediaReady(entry, URL.createObjectURL(xhr.response), thumb);
+        } else {
+            markUploadedMediaFailed(entry, thumb, 'HTTP ' + xhr.status);
+        }
+        confirmMediaDownloaded(filename);
+    };
+    xhr.onerror = function() {
+        entry.xhr = null;
+        markUploadedMediaFailed(entry, thumb, 'network error');
+        confirmMediaDownloaded(filename);
+    };
+    xhr.send();
+}
+
+function renderUploadedMediaThumbnail(kind, msg, entry) {
+    //server date and user
+    $("<div>").prependTo("#messagesdiv").attr({
+        class: "right-aligned-container"
+    }).append(
+        $("<span>").attr({ class: "remoteChatClientUser" }).text((msg.CHATCLIENTUSER || '') + "(" + formatChatServerUserIp(msg.CHATSERVERUSER || '') + ")"),
+        $("<span>").attr({ class: "serverdate" }).text(" [" + msg.CHATSERVERDATE + "]")
+    );
+
+    const container = $("<div>").attr({ class: "chat-image-container", 'data-mediafilename': entry.filename });
+    const caption = $("<div>").attr({ class: "uploaded-media-caption" }).text(entry.filename + ' - downloading 0%');
+    let media;
+    let clickTarget;
+    if (kind === 'image') {
+        media = $("<img/>").attr({
+            alt: entry.filename,
+            class: "photosformthumbnail",
+            draggable: "false"
+        }).on("contextmenu", function(e) { e.preventDefault(); });
+        clickTarget = media;
+        container.append(media);
+    } else {
+        media = $("<video/>").attr({
+            class: "video-thumbnail",
+            preload: "metadata",
+            muted: true,
+            width: "120",
+            height: "80",
+            controlsList: "nodownload",
+            draggable: "false"
+        }).on("contextmenu", function(e) { e.preventDefault(); });
+        // Seek a little so the thumbnail shows an actual frame
+        media.on('loadedmetadata', function() {
+            this.currentTime = 0.1;
+        });
+        clickTarget = $("<div/>").attr({ class: "video-thumbnail-container" })
+            .append(media)
+            .append($("<div/>").attr({ class: "play-button-overlay" }).html("▶️"));
+        container.append(clickTarget);
+    }
+    clickTarget.on("click", function() {
+        onUploadedMediaThumbnailClick(entry.filename);
+    });
+    container.append(caption).prependTo("#messagesdiv");
+    return { media: media, caption: caption };
+}
+
+function markUploadedMediaReady(entry, blobUrl, thumb) {
+    entry.url = blobUrl;
+    entry.status = 'ready';
+    entry.percent = 100;
+    thumb.media.attr('src', blobUrl);
+    thumb.caption.text(entry.filename);
+}
+
+function markUploadedMediaFailed(entry, thumb, reason) {
+    entry.status = 'failed';
+    thumb.caption.text(entry.filename + ' - download failed (' + reason + ')');
+    console.log('Uploaded media download failed:', entry.filename, reason);
+}
+
+// Tap/click on an uploaded thumbnail in chat: load it for this client;
+// the Presentation Alias also loads it for everyone (by filename)
+function onUploadedMediaThumbnailClick(filename) {
+    const entry = uploadedMedia.get(filename);
+    if (!entry || entry.status !== 'ready') {
+        if (entry && entry.status === 'downloading') {
+            showLocalMediaNotice('The ' + (entry.kind) + ' uploaded (' + filename + ') has not completed downloading to your session. Please wait. You are at ' + entry.percent + '%.');
+        } else {
+            showLocalMediaNotice('The uploaded media ' + filename + ' is not on your client. Ask for it to be re-uploaded if you want to see it.');
+        }
+        return;
+    }
+    if (isPresentationAlias()) {
+        emitPresentMedia(entry.kind, filename);
+    }
+    if (entry.kind === 'image') {
+        showUploadedImage(entry);
+        $('html, body').animate({ scrollTop: $('#stuffedanimalwarcanvas').offset().top }, 500);
+    } else {
+        loadUploadedVideo(entry, false);
+        $('html, body').animate({ scrollTop: $("#jaemzwaredynamicvideoplayer").offset().top }, 500);
+    }
+}
+
+function showUploadedImage(entry) {
+    $('#stuffedanimalwarcanvas').css('background-image', 'url(' + entry.url + ')');
+    setBackgroundImage(entry.url);
+}
+
+function ensureUploadedVideoOption(entry) {
+    let $option = uploadedVideoOption(entry.filename);
+    if (!$option.length) {
+        $option = $('<option>').val(entry.url).text(entry.filename).attr('data-mediafilename', entry.filename);
+        $('#selectvideos').prepend($option);
+    }
+    return $option;
+}
+
+function loadUploadedVideo(entry, startPaused) {
+    ensureUploadedVideoOption(entry);
+    $('#selectvideos').val(entry.url);
+    // No type attribute: let the browser sniff the blob (e.g. .mov/.webm aren't video/mp4)
+    $('#jaemzwaredynamicvideosource').attr('src', entry.url).removeAttr('type');
+    const videoPlayer = document.getElementById('jaemzwaredynamicvideoplayer');
+    videoPlayer.pause();
+    videoPlayer.load();
+    if (startPaused) {
+        updateVideoSyncStatus('CUED: waiting for Presentation Alias to play');
+    } else {
+        videoPlayer.play().catch(function(err) {
+            console.log('Autoplay blocked - user interaction required:', err.message);
+        });
+    }
+}
+
+function emitPresentMedia(kind, filename) {
+    socket.emit(presentMediaSocketEvent, {
+        MEDIAKIND: kind,
+        MEDIAFILENAME: filename,
+        CHATCLIENTUSER: $('#chatClientUser').val(),
+        PRESENTMEDIASENDERID: mediaControlSenderId
+    });
+}
+
+// Presentation Alias broadcast an uploaded image/video filename
+function onPresentMediaSocketEvent(msg) {
+    if (msg.PRESENTMEDIASENDERID === mediaControlSenderId) return; // our own, already applied locally
+    if ((msg.CHATCLIENTUSER || '').toLowerCase() !== masterAlias.toLowerCase()) return;
+    const filename = msg.MEDIAFILENAME;
+    const kind = msg.MEDIAKIND === 'video' ? 'video' : 'image';
+    const entry = uploadedMedia.get(filename);
+
+    if (kind === 'video') {
+        // This client has it if it's in the SELECT VIDEO dropdown or among the chat thumbnails
+        // (both are backed by the same downloaded copy)
+        if (entry && entry.status === 'ready') {
+            loadUploadedVideo(entry, true);
+            return;
+        }
+    } else if (entry && entry.status === 'ready') {
+        showUploadedImage(entry);
+        return;
+    }
+    showUnavailableUploadedMediaNotice(filename, kind, entry);
+}
+
+// CLEAR CHAT releases downloaded copies, except the current canvas background image
+// and videos that are in the SELECT VIDEO dropdown
+function releaseUploadedMediaOnClearChat() {
+    const backgroundCss = $('#stuffedanimalwarcanvas').css('background-image') || '';
+    uploadedMedia.forEach(function(entry, filename) {
+        if (entry.url) {
+            if (entry.kind === 'image' && backgroundCss.indexOf(entry.url) !== -1) return;
+            if (entry.kind === 'video' && uploadedVideoOption(filename).length) return;
+        }
+        if (entry.xhr) {
+            entry.xhr.onload = null;
+            entry.xhr.onerror = null;
+            entry.xhr.abort();
+            entry.xhr = null;
+            confirmMediaDownloaded(filename); // no longer wanted; don't keep the server waiting
+        }
+        if (entry.url) URL.revokeObjectURL(entry.url);
+        uploadedMedia.delete(filename);
+    });
+}
+
+// Allowed upload types (same list the server enforces): by extension, plus the browser-reported type if any
+function mediaUploadExtension(file) {
+    const dot = file.name.lastIndexOf('.');
+    return dot === -1 ? '' : file.name.slice(dot + 1).toLowerCase();
+}
+
+// 'image' or 'video' from the file's extension, or null if it is neither allowed kind
+function mediaUploadKindOf(file) {
+    const ext = mediaUploadExtension(file);
+    if ((mediaUploadTypes.image || []).indexOf(ext) !== -1) return 'image';
+    if ((mediaUploadTypes.video || []).indexOf(ext) !== -1) return 'video';
+    return null;
+}
+
+function mediaUploadTypeProblem(kind, file) {
+    const ext = mediaUploadExtension(file);
+    if (!kind) {
+        return (ext ? '.' + ext : 'That') + ' file type is not supported. Allowed photo types: ' +
+            (mediaUploadTypes.image || []).join(', ') + '. Allowed video types: ' + (mediaUploadTypes.video || []).join(', ') + '.';
+    }
+    const allowed = mediaUploadTypes[kind] || [];
+    if (allowed.indexOf(ext) === -1) {
+        return (ext ? '.' + ext : 'That') + ' file type is not supported. Allowed ' + kind + ' types: ' + allowed.join(', ') + '.';
+    }
+    if (file.type && file.type !== 'application/octet-stream' && file.type.indexOf(kind + '/') !== 0) {
+        return 'That file is not a valid ' + kind + '.';
+    }
+    return null;
+}
+
+// Limit the file pickers to the allowed types (MIME types too, so phones offer/convert to them)
+$(function() {
+    const mimeTypes = {
+        jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+        mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime', webm: 'video/webm'
+    };
+    const acceptFor = function(kind) {
+        const exts = mediaUploadTypes[kind] || [];
+        const mimes = exts.map(function(ext) { return mimeTypes[ext]; }).filter(function(m, i, all) { return m && all.indexOf(m) === i; });
+        return mimes.concat(exts.map(function(ext) { return '.' + ext; })).join(',');
+    };
+    $('#mediaFileInput').attr('accept', acceptFor('image') + ',' + acceptFor('video'));
+});
+
+// UPLOADING: ask the server for a slot; it answers queued (place in line), granted (token), or rejected
+// The single upload form's elements (kind is kept in the signatures for the callers)
+function uploadUi(kind) {
+    return { form: 'mediaUploadForm', text: 'mediaProgressIndicator', bar: 'mediaProgressBar', fileName: 'mediaFileName' };
+}
+
+function setUploadStatus(kind, text, percent) {
+    const ui = uploadUi(kind);
+    document.getElementById(ui.text).textContent = text;
+    if (percent !== undefined) document.getElementById(ui.bar).style.width = percent + '%';
+}
+
+function setUploadFormBusy(kind, busy) {
+    $('#' + uploadUi(kind).form).find('button[type=submit]').prop('disabled', busy);
+    $('#mediaUploadCancel').toggle(busy);
+}
+
+// Resets the status line a few seconds after an upload ends; cleared if a new upload starts first
+let uploadStatusResetTimer = null;
+
+function endUploadRequest(requestId, succeeded) {
+    const request = pendingUploadRequests.get(requestId);
+    if (!request) return;
+    pendingUploadRequests.delete(requestId);
+    setUploadFormBusy(request.kind, false);
+    const ui = uploadUi(request.kind);
+    clearTimeout(uploadStatusResetTimer);
+    uploadStatusResetTimer = setTimeout(function() {
+        if (succeeded) {
+            document.getElementById(ui.form).reset();
+            document.getElementById(ui.fileName).textContent = 'No file selected';
+        }
+        setUploadStatus(request.kind, 'Ready to upload', 0);
+    }, succeeded ? 2000 : 5000);
+}
+
+function startMediaUpload(kind, file) {
+    const requestId = Date.now().toString(36) + Math.random().toString(36).slice(2);
+    pendingUploadRequests.set(requestId, { kind: kind, file: file });
+    clearTimeout(uploadStatusResetTimer);
+    setUploadFormBusy(kind, true);
+    setUploadStatus(kind, 'Requesting upload...', 0);
+    socket.emit('mediauploadrequest', { requestId: requestId, kind: kind, size: file.size, mimetype: file.type, filename: file.name });
+}
+
+function onMediaUploadQueued(msg) {
+    const request = pendingUploadRequests.get(msg.requestId);
+    if (!request) return;
+    setUploadStatus(request.kind, msg.message || ('server busy processing uploads, you are number ' + msg.position + ' in line'), 0);
+}
+
+function onMediaUploadRejected(msg) {
+    const request = pendingUploadRequests.get(msg.requestId);
+    if (!request) return;
+    setUploadStatus(request.kind, msg.message || 'Upload refused', 0);
+    endUploadRequest(msg.requestId, false);
+}
+
+function onMediaUploadGranted(msg) {
+    const request = pendingUploadRequests.get(msg.requestId);
+    if (!request) return; // the server releases an unused slot on its own
+    const kind = request.kind;
+    let alias = $('#chatClientUser').val();
+    if (!alias) alias = unspecifiedAlias;
+
+    localUploadFiles.set(msg.token, request.file);
+    const formData = new FormData();
+    formData.append(kind, request.file);
+
+    const xhr = new XMLHttpRequest();
+    request.xhr = xhr;
+    request.token = msg.token;
+    xhr.upload.onprogress = function(event) {
+        if (event.lengthComputable) {
+            const percentComplete = (event.loaded / event.total) * 100;
+            setUploadStatus(kind, percentComplete.toFixed(0) + '% uploaded', percentComplete);
+        }
+    };
+    xhr.onload = function() {
+        if (xhr.status === 200) {
+            setUploadStatus(kind, 'Upload complete!', 100);
+            endUploadRequest(msg.requestId, true);
+        } else {
+            localUploadFiles.delete(msg.token);
+            let message = 'Upload failed';
+            try { message = JSON.parse(xhr.responseText).message || message; } catch (e) { /* not JSON */ }
+            console.error(kind + ' upload failed:', xhr.status, message);
+            setUploadStatus(kind, message, 0);
+            endUploadRequest(msg.requestId, false);
+        }
+    };
+    xhr.onerror = function() {
+        localUploadFiles.delete(msg.token);
+        setUploadStatus(kind, 'Upload failed', 0);
+        endUploadRequest(msg.requestId, false);
+    };
+    const uploadEvent = kind === 'image' ? chatImageSocketEvent : chatVideoSocketEvent;
+    xhr.open('POST', '/' + uploadEvent + '?token=' + encodeURIComponent(msg.token) + '&alias=' + encodeURIComponent(alias), true);
+    xhr.send(formData);
+}
+
+// Cancel: leave the line, hand back an unused slot, or stop an upload that is sending.
+// Aborting the HTTP request makes the server delete the partial file and let the next person in.
+function cancelMediaUpload() {
+    pendingUploadRequests.forEach(function(request, requestId) {
+        socket.emit('mediauploadcancel', { requestId: requestId });
+        if (request.xhr) {
+            request.xhr.abort();
+            if (request.token) localUploadFiles.delete(request.token);
+        }
+        setUploadStatus(request.kind, 'Upload cancelled', 0);
+        endUploadRequest(requestId, false);
+    });
+}
+$('#mediaUploadCancel').on('click', cancelMediaUpload);
+
+// Lost the socket: the server dropped us from the upload queue, so stop waiting
+// (an upload already being sent over HTTP keeps going)
+function onMediaUploadSocketLost() {
+    pendingUploadRequests.forEach(function(request, requestId) {
+        if (request.xhr) return;
+        setUploadStatus(request.kind, 'Connection lost - please upload again', 0);
+        endUploadRequest(requestId, false);
+    });
+}

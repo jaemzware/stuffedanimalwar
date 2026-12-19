@@ -1,0 +1,1 @@
+this folder holds media file uploads which should be deleted after all clients at the time of broadcast have downloaded the file or upon the room having a count of 0 connections.

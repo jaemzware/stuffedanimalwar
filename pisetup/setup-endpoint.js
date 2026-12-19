@@ -13,11 +13,11 @@ const CREDS_FILE = '/home/jaemzware/stuffedanimalwar/wifi-credentials.json';
 const DEFAULT_HOSTNAME = 'stuffedanimalwar';
 const DEFAULT_SSID = 'StuffedAnimalWAP';
 
-// Privileged commands. install.sh grants passwordless sudo for exactly these two
+// Privileged commands. install-pizero2w.sh grants passwordless sudo for exactly these two
 // (see /etc/sudoers.d/stuffedanimalwar). -n makes sudo fail fast instead of prompting.
 const REBOOT_CMD = '/usr/sbin/reboot';
 const SET_HOSTNAME_CMD = '/usr/local/sbin/saw-set-hostname';
-const SUDO_HELP = 'Passwordless sudo for reboot is not configured on this Pi. Re-run pisetup/install.sh (or see the pisetup README) and try again.';
+const SUDO_HELP = 'Passwordless sudo for reboot is not configured on this Pi. Re-run pisetup/install-pizero2w.sh (or see the pisetup README) and try again.';
 
 // True if the app is allowed to run the reboot command via sudo without a password
 async function canReboot() {
