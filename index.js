@@ -95,22 +95,22 @@ let sharedRoomHtml = null;
 
 /**
  * Pre-load endpoint configs at startup.
- * Only named endpoints and greenland##### rooms with their own .json are stored;
- * every other numbered room shares greenlandConfig (see getEndpointConfig).
+ * Only named endpoints and whitecenterwa##### rooms with their own .json are stored;
+ * every other numbered room shares numberedRoomConfig (see getEndpointConfig).
  * Called once at boot; call again (e.g. after CRUD update) to refresh.
  */
 const endpointConfigs = new Map();
-let greenlandConfig = null;
+let numberedRoomConfig = null;
 function preloadEndpointConfigs() {
     endpointConfigs.clear();
     endpointHtmlCache.clear(); // invalidate rendered HTML too
     sharedRoomHtml = null;
-    const greenlandConfigPath = path.join(__dirname, 'endpoints', 'greenland.json');
-    greenlandConfig = JSON.parse(fs.readFileSync(greenlandConfigPath, 'utf8'));
+    const numberedRoomConfigPath = path.join(__dirname, 'endpoints', NUMBERED_ROOM_PREFIX + '.json');
+    numberedRoomConfig = JSON.parse(fs.readFileSync(numberedRoomConfigPath, 'utf8'));
 
     const customRooms = fs.readdirSync(path.join(__dirname, 'endpoints'))
         .map(file => file.replace(/\.json$/, ''))
-        .filter(name => /^greenland\d+$/.test(name) && isValidEndpoint(name));
+        .filter(name => NUMBERED_ROOM_REGEX.test(name) && isValidEndpoint(name));
 
     for (const name of [...stuffedAnimalWarEndpoints, ...customRooms]) {
         try {
@@ -120,14 +120,14 @@ function preloadEndpointConfigs() {
             endpointConfigs.set(name, fallbackConfig(name));
         }
     }
-    console.log(`[CONFIG] Preloaded ${endpointConfigs.size} endpoint configs (other numbered rooms share greenland.json)`);
+    console.log(`[CONFIG] Preloaded ${endpointConfigs.size} endpoint configs (other numbered rooms share ${NUMBERED_ROOM_PREFIX}.json)`);
 }
 
 function fallbackConfig(name) {
-    return { ...greenlandConfig, endpoint: name, masterAlias: name.toUpperCase() };
+    return { ...numberedRoomConfig, endpoint: name, masterAlias: name.toUpperCase() };
 }
 
-// Config for a valid endpoint: its own preloaded config, or the shared greenland fallback
+// Config for a valid endpoint: its own preloaded config, or the shared numbered-room fallback
 function getEndpointConfig(name) {
     return endpointConfigs.get(name) || (isValidEndpoint(name) ? fallbackConfig(name) : undefined);
 }
@@ -430,10 +430,12 @@ server.listen(listenPort, async () => {
 });
 
 /**
- * ENDPOINTS: Each endpoint uses the custom .json of the same name. if there is not a custom .json of the same name, the fallback is greenland.json]
+ * ENDPOINTS: Each endpoint uses the custom .json of the same name. if there is not a custom .json of the same name, the fallback is whitecenterwa.json]
  */
-const MAX_GREENLAND_ROOMS = 99999;
-const stuffedAnimalWarEndpoints = ['greenland','paz','jaemz'];
+const NUMBERED_ROOM_PREFIX = 'whitecenterwa';
+const NUMBERED_ROOM_REGEX = new RegExp('^' + NUMBERED_ROOM_PREFIX + '(\\d+)$');
+const MAX_NUMBERED_ROOMS = 99999;
+const stuffedAnimalWarEndpoints = ['whitecenterwa','greenland','paz','jaemz'];
 const stuffedAnimalWarChatSocketEvent = 'chatmessage';
 const stuffedAnimalWarTapSocketEvent = 'tapmessage';
 const stuffedAnimalWarPathSocketEvent = 'pathmessage';
@@ -459,7 +461,7 @@ tempMedia.init({ io, getRoomCount: (endpoint) => stuffedAnimalWarPageCounters[en
 // Track active camera broadcasters (for /camera-broadcaster page)
 const activeBroadcasters = new Map();
 
-//add stuffedAnimalWarEndpoints greenland000 through greenland999
+//numbered rooms whitecenterwa00001 through whitecenterwa99999
 // NOTE: We no longer push 100k entries into the array - use isValidEn
 // dpoint() regex instead
 
@@ -467,7 +469,7 @@ const activeBroadcasters = new Map();
 // Load canvas template HTML at startup (RIP SVG - we canvas-only now)
 let templateCanvasHtml = fs.readFileSync(path.join(__dirname, 'template-canvas.html'), 'utf8');
 
-// Preload all endpoint configs now that MAX_GREENLAND_ROOMS and stuffedAnimalWarEndpoints are defined
+// Preload all endpoint configs now that the numbered-room constants and stuffedAnimalWarEndpoints are defined
 preloadEndpointConfigs();
 // Load camera template HTML
 let templateCameraHtml = fs.readFileSync(path.join(__dirname, 'template-camera.html'), 'utf8');
@@ -921,20 +923,20 @@ app.get('/rooms', function(req, res){
 ${namedLinksHtml}
         </div>
 
-        <div class="section-title">Enumerated Rooms (greenland00001 - greenland${String(MAX_GREENLAND_ROOMS).padStart(5, '0')})</div>
+        <div class="section-title">Enumerated Rooms (${NUMBERED_ROOM_PREFIX}00001 - ${NUMBERED_ROOM_PREFIX}${String(MAX_NUMBERED_ROOMS).padStart(5, '0')})</div>
         <div class="room-picker">
-            <input id="roomNumber" type="number" inputmode="numeric" min="1" max="${MAX_GREENLAND_ROOMS}" placeholder="1 - ${MAX_GREENLAND_ROOMS}" />
+            <input id="roomNumber" type="number" inputmode="numeric" min="1" max="${MAX_NUMBERED_ROOMS}" placeholder="1 - ${MAX_NUMBERED_ROOMS}" />
             <button type="button" class="room-button" id="goRoomBtn">Go</button>
             <button type="button" class="room-button" id="randomRoomBtn">Random Room</button>
             <div class="room-picker-error" id="roomError"></div>
         </div>
         <script>
             (function() {
-                const MAX = ${MAX_GREENLAND_ROOMS};
+                const MAX = ${MAX_NUMBERED_ROOMS};
                 const input = document.getElementById('roomNumber');
                 const error = document.getElementById('roomError');
                 function goTo(n) {
-                    window.location.href = '/greenland' + String(n).padStart(5, '0');
+                    window.location.href = '/${NUMBERED_ROOM_PREFIX}' + String(n).padStart(5, '0');
                 }
                 function goTyped() {
                     const n = parseInt(input.value, 10);
@@ -970,15 +972,15 @@ app.get('/camera-broadcaster', function(req, res){
  * WILDCARD ROUTES - replaces 100,008-iteration forEach to prevent memory exhaustion
  */
 
-// Helper: check if a path segment is a valid endpoint (named or greenland000-greenlandMAX_GREENLAND_ROOMS)
+// Helper: check if a path segment is a valid endpoint (named or whitecenterwa00001-whitecenterwa99999)
 function isValidEndpoint(name) {
     if (!name) return false;
     if (stuffedAnimalWarEndpoints.includes(name)) return true;
-    // Also accept greenland001 through greenlandMAX_GREENLAND_ROOMS
-    const greenlandMatch = /^greenland(\d+)$/.test(name);
-    if (greenlandMatch) {
-        const roomNum = parseInt(name.substring('greenland'.length));
-        return roomNum >= 1 && roomNum <= MAX_GREENLAND_ROOMS;
+    // Also accept whitecenterwa00001 through whitecenterwa<MAX_NUMBERED_ROOMS>
+    const numberedMatch = NUMBERED_ROOM_REGEX.exec(name);
+    if (numberedMatch) {
+        const roomNum = parseInt(numberedMatch[1], 10);
+        return roomNum >= 1 && roomNum <= MAX_NUMBERED_ROOMS;
     }
     return false;
 }
@@ -1741,7 +1743,7 @@ io.on('connection', function(socket){
 
     console.log(`[SERVER] 🔌 New connection - Socket ID: ${socket.id}, Endpoint: ${endpoint || 'NONE'}, IP: ${chatClientAddress}`);
 
-    // Initialize counter for dynamic endpoints (greenland001-greenland99999) that aren't pre-populated
+    // Initialize counter for dynamic endpoints (whitecenterwa00001-whitecenterwa99999) that aren't pre-populated
     if (!(endpoint in stuffedAnimalWarPageCounters)) stuffedAnimalWarPageCounters[endpoint] = 0;
     stuffedAnimalWarPageCounters[endpoint]++;
     statsLogger.updateEndpoints(stuffedAnimalWarPageCounters);
