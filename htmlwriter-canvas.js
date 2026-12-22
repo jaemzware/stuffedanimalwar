@@ -544,9 +544,12 @@ function writePhotosFromJson(mediaObject){
                         filepath = mediaObject.photospath + encodedFile;
                         thumbpath = filepath; // Absolute/external paths served directly
                     } else {
-                        filepath = mediaObject.photospath + encodeURIComponent(mediaObject.photos[i].file);
+                        // Encode each path segment separately so subfolders (e.g. "paz/possum.jpeg") keep a real "/"
+                        // instead of "%2F", which proxies like Apache reject with a 404 by default
+                        let encodedFile = mediaObject.photos[i].file.split('/').map(segment => encodeURIComponent(segment)).join('/');
+                        filepath = mediaObject.photospath + encodedFile;
                         // Use /thumb/ endpoint for local relative images to get auto-generated thumbnails
-                        thumbpath = "/thumb/" + mediaObject.photospath + encodeURIComponent(mediaObject.photos[i].file);
+                        thumbpath = "/thumb/" + mediaObject.photospath + encodedFile;
                     }
                     let filetitle=mediaObject.photos[i].title;
                     document.write("<div class=\"photo-item\"><img class=\"photo-thumbnail photosformthumbnail\" src=\""+thumbpath+"\" data-fullsize=\""+filepath+"\" alt=\""+filetitle+"\" loading=\"lazy\" /><span class=\"photo-title\">"+filetitle+"</span></div>");
