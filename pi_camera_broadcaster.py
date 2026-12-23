@@ -8,14 +8,13 @@ import asyncio
 import json
 import logging
 import os
-import sys
 import time
-from typing import Dict, Set
+from typing import Dict
 import ssl
 
 import socketio
-from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, VideoStreamTrack, RTCConfiguration, RTCIceServer
-from aiortc.contrib.media import MediaPlayer, MediaRelay
+from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack, RTCConfiguration, RTCIceServer
+from aiortc.contrib.media import MediaRelay
 from aiortc.mediastreams import MediaStreamError
 from aiortc.sdp import candidate_from_sdp
 from av import VideoFrame
@@ -33,8 +32,6 @@ except ImportError:
 
 try:
     from picamera2 import Picamera2
-    from picamera2.encoders import H264Encoder
-    from picamera2.outputs import FileOutput
     PICAMERA_AVAILABLE = True
 except ImportError:
     PICAMERA_AVAILABLE = False
@@ -76,7 +73,6 @@ class PiCameraTrack(VideoStreamTrack):
         self.last_pts = 0
         self.camera = None
         self.camera_type = None
-        self.frame_count = 0
 
         # Health check / reconnect settings
         self.consecutive_failures = 0
@@ -357,41 +353,6 @@ class CameraBroadcaster:
                     await self.handle_roster_request(endpoint, data)
                 elif event == f"{prefix}rosterresponse":
                     await self.handle_roster_response(endpoint, data)
-
-    def _register_endpoint_handlers(self, endpoint: str):
-        """Register Socket.io handlers for a specific endpoint"""
-        event_prefix = f"{endpoint}camera"
-
-        # Handle incoming offers
-        async def handle_offer(data):
-            await self.handle_remote_offer(endpoint, data)
-        self.sio.on(f"{event_prefix}voiceoffer", handle_offer)
-
-        # Handle incoming answers
-        async def handle_answer(data):
-            await self.handle_remote_answer(endpoint, data)
-        self.sio.on(f"{event_prefix}voiceanswer", handle_answer)
-
-        # Handle ICE candidates
-        async def handle_ice_candidate(data):
-            await self.handle_remote_ice_candidate(endpoint, data)
-        self.sio.on(f"{event_prefix}voiceicecandidate", handle_ice_candidate)
-
-        # Handle peer connections (new peer joined)
-        async def handle_peer_connect(data):
-            logger.info(f"Handler triggered for {endpoint}connect with data: {data}")
-            await self.handle_peer_join(endpoint, data)
-        self.sio.on(f"{event_prefix}connect", handle_peer_connect)
-
-        # Handle peer disconnections
-        async def handle_peer_disconnect(data):
-            await self.handle_peer_leave(endpoint, data)
-        self.sio.on(f"{event_prefix}disconnect", handle_peer_disconnect)
-
-        # Handle reconnect requests
-        async def handle_reconnect(data):
-            await self.handle_reconnect_request(endpoint, data)
-        self.sio.on(f"{event_prefix}reconnect", handle_reconnect)
 
     async def send_name_updates(self):
         """Send camera name to all endpoints"""

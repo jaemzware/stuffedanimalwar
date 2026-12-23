@@ -458,9 +458,6 @@ const stuffedAnimalWarPageCounters = stuffedAnimalWarEndpoints.reduce((acc, page
 // Ephemeral upload storage: clears leftovers from a previous run, then tracks downloads per room
 tempMedia.init({ io, getRoomCount: (endpoint) => stuffedAnimalWarPageCounters[endpoint] || 0 });
 
-// Track active camera broadcasters (for /camera-broadcaster page)
-const activeBroadcasters = new Map();
-
 //numbered rooms whitecenterwa00001 through whitecenterwa99999
 // NOTE: We no longer push 100k entries into the array - use isValidEn
 // dpoint() regex instead
@@ -958,11 +955,6 @@ ${namedLinksHtml}
 `;
 
     res.send(html);
-});
-
-// Camera broadcaster page - for broadcasting webcam as a video source
-app.get('/camera-broadcaster', function(req, res){
-    res.sendFile(__dirname + '/camera-broadcaster.html');
 });
 
 /**
@@ -1814,12 +1806,6 @@ io.on('connection', function(socket){
             io.emit(cameraDisconnectEvent, cameraDisconnectMsg);
         }
 
-        if (activeBroadcasters.has(socket.id)) {
-            console.log('[BROADCASTER] Broadcaster disconnected:', socket.id);
-            activeBroadcasters.delete(socket.id);
-            io.emit('camera-broadcaster-unavailable', { broadcasterId: socket.id });
-        }
-
         // Leaves the upload queue, counts as having downloaded any pending media,
         // and deletes the room's uploads if it was the last one out
         tempMedia.socketDisconnected(socket, endpoint);
@@ -1848,51 +1834,6 @@ io.on('connection', function(socket){
         errorMsgObject.CHATCLIENTMESSAGE = 'ERROR';
         errorMsgObject.CHATCLIENTUSER = '';
         console.log("ERROR: ENDPOINT: " + endpoint + ":" + listenPort + " CLIENT: " + chatClientAddress + " TIME: " + chatPstString);
-    });
-
-    // CAMERA BROADCASTER handlers
-    socket.on('register-camera-broadcaster', function(data) {
-        statsLogger.recordEvent('broadcasterRegister', endpoint);
-        console.log('[BROADCASTER] Registering camera broadcaster:', socket.id, 'label:', data.label);
-        activeBroadcasters.set(socket.id, { label: data.label, socketId: socket.id });
-        io.emit('camera-broadcaster-available', { broadcasterId: socket.id, label: data.label });
-        activeBroadcasters.forEach((broadcaster, id) => {
-            if (id !== socket.id) {
-                socket.emit('camera-broadcaster-available', { broadcasterId: id, label: broadcaster.label });
-            }
-        });
-    });
-
-    socket.on('unregister-camera-broadcaster', function() {
-        statsLogger.recordEvent('broadcasterUnregister', endpoint);
-        if (activeBroadcasters.has(socket.id)) {
-            console.log('[BROADCASTER] Unregistering camera broadcaster:', socket.id);
-            activeBroadcasters.delete(socket.id);
-            io.emit('camera-broadcaster-unavailable', { broadcasterId: socket.id });
-        }
-    });
-
-    socket.on('viewer-request-stream', function(data) {
-        statsLogger.recordEvent('viewerRequestStream', endpoint);
-        console.log('[BROADCASTER] Viewer', socket.id, 'requesting stream from broadcaster:', data.broadcasterId);
-        io.to(data.broadcasterId).emit('viewer-request-stream', { viewerId: socket.id });
-    });
-
-    socket.on('broadcaster-offer', function(data) {
-        statsLogger.recordEvent('broadcasterOffer', endpoint);
-        console.log('[BROADCASTER] Offer from', socket.id, 'to viewer:', data.to);
-        io.to(data.to).emit('broadcaster-offer', { offer: data.offer, from: socket.id });
-    });
-
-    socket.on('broadcaster-answer', function(data) {
-        statsLogger.recordEvent('broadcasterAnswer', endpoint);
-        console.log('[BROADCASTER] Answer from', socket.id, 'to broadcaster:', data.to);
-        io.to(data.to).emit('broadcaster-answer', { answer: data.answer, from: socket.id });
-    });
-
-    socket.on('broadcaster-ice-candidate', function(data) {
-        statsLogger.recordEvent('broadcasterIceCandidate', endpoint);
-        io.to(data.to).emit('broadcaster-ice-candidate', { candidate: data.candidate, from: socket.id });
     });
 
     // Register listeners only for this socket's own endpoint (fixes memory leak)
