@@ -382,7 +382,7 @@ router.get('/setup', async (req, res) => {
 
     <script>
         // Configuration
-        const DEFAULT_HOSTNAME = '${DEFAULT_HOSTNAME}';
+        const SYSTEM_HOSTNAME = '${systemHostname}';
         const DEFAULT_SSID = '${DEFAULT_SSID}';
 
         // Scan for networks on page load
@@ -494,9 +494,9 @@ router.get('/setup', async (req, res) => {
                     if (data.success) {
                         showStatus('Credentials cleared. Rebooting to AP mode...', 'success');
 
-                        // Redirect to default hostname (backend resets hostname to DEFAULT_HOSTNAME)
+                        // The hostname doesn't change on reset, so go back to the same address
                         setTimeout(() => {
-                            window.location.href = 'https://' + DEFAULT_HOSTNAME + '.local';
+                            window.location.href = 'https://' + SYSTEM_HOSTNAME + '.local';
                         }, 2000);
                     } else {
                         showStatus('Error: ' + data.message, 'error');
@@ -595,7 +595,7 @@ router.post('/setup/reset', requireLocalDomain, async (req, res) => {
             // File might not exist - that's okay
         }
 
-        await setHostnameIfChanged(DEFAULT_HOSTNAME);
+        // Leave the hostname alone: the certificate, nginx and camera config depend on it
 
         res.json({ success: true, message: 'Credentials cleared. Rebooting...' });
         scheduleReboot();
