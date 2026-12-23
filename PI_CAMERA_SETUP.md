@@ -79,7 +79,7 @@ sudo apt install -y python3-picamera2
 Navigate to your stuffedanimalwar directory and create a virtual environment:
 
 ```bash
-cd /path/to/stuffedanimalwar
+cd /home/jaemzware/stuffedanimalwar
 
 # Create a virtual environment
 python3 -m venv venv --system-site-packages
