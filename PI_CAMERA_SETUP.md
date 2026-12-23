@@ -103,15 +103,7 @@ Edit `pi_camera_config.json` to match your setup:
 {
   "server_url": "https://your-domain.com:55556",
   "camera_name": "📹 Pi Camera",
-  "endpoints": [
-    "jim",
-    "katie",
-    "jacob",
-    "maddie",
-    "mark",
-    "nina",
-    "onboard"
-  ],
+  "endpoints": ["jimcamera"],
   "verify_ssl": false
 }
 ```
@@ -120,7 +112,7 @@ Edit `pi_camera_config.json` to match your setup:
 
 - `server_url`: Your Stuffed Animal War server URL (must match the HTTPS server)
 - `camera_name`: Display name that appears in camera rooms (supports emojis!)
-- `endpoints`: List of endpoints to broadcast to (gets all by default)
+- `endpoints`: The camera page to broadcast to, **including the `camera` suffix** (e.g. `jimcamera` for `https://your-domain.com:55556/jimcamera`). Without the suffix the service connects but the camera never appears. Only the first entry is used.
 - `verify_ssl`: Set to `true` if using valid SSL certificate, `false` for self-signed
 
 ### 5. Test the Broadcaster
@@ -139,11 +131,10 @@ You should see output like:
 2025-11-28 15:00:00 - __main__ - INFO - Loaded configuration from pi_camera_config.json
 2025-11-28 15:00:00 - __main__ - INFO - Pi Camera initialized successfully
 2025-11-28 15:00:00 - __main__ - INFO - Connecting to https://your-domain.com:55556
-2025-11-28 15:00:00 - __main__ - INFO - Broadcasting to endpoints: jim, katie, jacob, maddie, mark, nina, onboard
+2025-11-28 15:00:00 - __main__ - INFO - Broadcasting to endpoints: jimcamera
 2025-11-28 15:00:00 - __main__ - INFO - Camera name: 📹 Pi Camera
 2025-11-28 15:00:01 - __main__ - INFO - Connected to Socket.io server
-2025-11-28 15:00:01 - __main__ - INFO - Sent name update to jim: 📹 Pi Camera
-...
+2025-11-28 15:00:01 - __main__ - INFO - Sent name update to jimcamera: 📹 Pi Camera
 ```
 
 Open a browser to one of your camera endpoints (e.g., `https://your-domain.com:55556/jimcamera`) and you should see the Pi camera appear in the grid!
@@ -196,7 +187,7 @@ You can also configure the broadcaster using environment variables (useful for D
 ```bash
 export SERVER_URL="https://your-domain.com:55556"
 export CAMERA_NAME="📹 Living Room Pi"
-export ENDPOINTS="jim,katie,jacob"
+export ENDPOINTS="jimcamera"
 python3 pi_camera_broadcaster.py
 ```
 

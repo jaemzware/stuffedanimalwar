@@ -87,8 +87,13 @@ class PiCameraTrack(VideoStreamTrack):
         # Try USB camera first (OpenCV)
         if OPENCV_AVAILABLE:
             try:
-                cap = cv2.VideoCapture(0)
+                # Use V4L2 directly: OpenCV's default GStreamer backend can fail with
+                # "Internal data stream error" on USB webcams.
+                cap = cv2.VideoCapture(0, cv2.CAP_V4L2)
                 if cap.isOpened():
+                    # Ask for MJPEG (must be set before the size): many USB 2.0 webcams
+                    # can't deliver uncompressed 720p at 30 fps.
+                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
                     # Set camera properties for better quality
                     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
                     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
