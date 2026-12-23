@@ -107,7 +107,8 @@ Edit `pi_camera_config.json` to match your setup:
   "verify_ssl": false,
   "video_width": 640,
   "video_height": 480,
-  "video_fps": 15
+  "video_fps": 15,
+  "microphone_enabled": false
 }
 ```
 
@@ -120,6 +121,7 @@ Edit `pi_camera_config.json` to match your setup:
 - `endpoints`: The camera page to broadcast to, **including the `camera` suffix** (e.g. `jimcamera` for `https://your-domain.com:55556/jimcamera`). Without the suffix the service connects but the camera never appears.
 - `verify_ssl`: Set to `true` if using valid SSL certificate, `false` for self-signed
 - `video_width`, `video_height`, `video_fps`: Video size and frame rate (default 640x480 at 15 fps). Lower values use less CPU and power
+- `microphone_enabled`: `true` to also send sound from the camera's microphone, `false` (default) for video only
 
 ### 5. Test the Broadcaster
 
@@ -263,13 +265,21 @@ These are also the defaults if you leave them out. For a sharper picture, try `1
 
 If the camera doesn't support the exact values, it uses the nearest mode it has. The log line `USB Camera initialized successfully (...)` shows what was actually chosen.
 
-### Adding Audio
+### Microphone
 
-The current implementation is video-only. To add audio:
+To send sound as well as video, set this in `pi_camera_config.json` and restart the service:
 
-1. Add an audio track to the RTCPeerConnection
-2. Capture audio from a USB microphone or I2S device
-3. Use `aiortc`'s audio capabilities to stream it
+```json
+  "microphone_enabled": true
+```
+
+It's `false` by default. The script uses the first recording device it finds, such as a USB webcam's built-in microphone. If there isn't one, it logs a warning and sends video only.
+
+- **Anyone who can open the camera room can listen**, so only turn it on where people know they may be heard.
+- Viewers hear nothing until they tick **Accept Remote Audio** on the camera page.
+- The microphone is only open while someone is viewing the room.
+
+To check that the Pi sees a microphone, run `arecord -l`.
 
 ## System Requirements
 
