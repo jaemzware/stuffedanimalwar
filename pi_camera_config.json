@@ -2,5 +2,9 @@
     "server_url": "https://stuffedanimalwar.local",
     "camera_name": "paz USB Camera",
     "endpoints": ["pazcamera"],
-    "verify_ssl": false
+    "verify_ssl": false,
+    "_comment_video": "Low power (battery / 3A supply): 640, 480, 15. Sharper picture (27W 5A supply): 1280, 720, 30. Restart pi-camera-broadcaster after changing.",
+    "video_width": 640,
+    "video_height": 480,
+    "video_fps": 15
 }

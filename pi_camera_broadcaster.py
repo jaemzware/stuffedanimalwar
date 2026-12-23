@@ -16,6 +16,7 @@ import ssl
 import socketio
 from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, VideoStreamTrack, RTCConfiguration, RTCIceServer
 from aiortc.contrib.media import MediaPlayer, MediaRelay
+from aiortc.mediastreams import MediaStreamError
 from aiortc.sdp import candidate_from_sdp
 from av import VideoFrame
 from fractions import Fraction
@@ -47,13 +48,32 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Video defaults, overridable in pi_camera_config.json. Kept low so a Pi on battery or with
+# little RAM stays stable.
+DEFAULT_VIDEO = {"video_width": 640, "video_height": 480, "video_fps": 15}
+VIDEO_CLOCK_RATE = 90000  # RTP video clock
+
+
+def positive_int(config: dict, key: str) -> int:
+    """Read a whole number above 0 from config, falling back to the default if it's invalid."""
+    value = config.get(key)
+    if type(value) is int and value > 0:
+        return value
+    logger.warning(f"Invalid {key}={value!r} in config, using {DEFAULT_VIDEO[key]}")
+    return DEFAULT_VIDEO[key]
+
 
 class PiCameraTrack(VideoStreamTrack):
     """
     Video track that streams from USB camera or Raspberry Pi camera
     """
-    def __init__(self):
+    def __init__(self, width: int, height: int, fps: int):
         super().__init__()
+        self.width = width
+        self.height = height
+        self.fps = fps
+        self.clock_start = None
+        self.last_pts = 0
         self.camera = None
         self.camera_type = None
         self.frame_count = 0
@@ -95,9 +115,9 @@ class PiCameraTrack(VideoStreamTrack):
                     # can't deliver uncompressed 720p at 30 fps.
                     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
                     # Set camera properties for better quality
-                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-                    cap.set(cv2.CAP_PROP_FPS, 30)
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+                    cap.set(cv2.CAP_PROP_FPS, self.fps)
                     # Read a test frame to verify camera is working
                     ret, _ = cap.read()
                     if ret:
@@ -105,7 +125,12 @@ class PiCameraTrack(VideoStreamTrack):
                         self.camera_type = "usb"
                         self.consecutive_failures = 0
                         self.last_successful_frame_time = time.time()
-                        logger.info("USB Camera initialized successfully")
+                        # The webcam picks its nearest supported mode, so log what we really got
+                        logger.info(
+                            "USB Camera initialized successfully "
+                            f"({int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
+                            f"@ {cap.get(cv2.CAP_PROP_FPS):g} fps)"
+                        )
                     else:
                         logger.warning("USB camera opened but failed to read test frame")
                         cap.release()
@@ -120,8 +145,8 @@ class PiCameraTrack(VideoStreamTrack):
                 picam = Picamera2()
                 # Configure for video streaming
                 config = picam.create_video_configuration(
-                    main={"size": (1280, 720), "format": "RGB888"},
-                    controls={"FrameRate": 30}
+                    main={"size": (self.width, self.height), "format": "RGB888"},
+                    controls={"FrameRate": self.fps}
                 )
                 picam.configure(config)
                 picam.start()
@@ -137,6 +162,24 @@ class PiCameraTrack(VideoStreamTrack):
             logger.warning("No camera found - using test pattern")
 
         self.last_reconnect_attempt = time.time()
+
+    async def next_timestamp(self):
+        """Pace frames at self.fps (aiortc's own version is fixed at 30 fps)."""
+        if self.readyState != "live":
+            raise MediaStreamError
+        if self.clock_start is None:
+            self.clock_start = time.monotonic()
+        else:
+            target = self.last_pts + VIDEO_CLOCK_RATE // self.fps
+            wait = self.clock_start + target / VIDEO_CLOCK_RATE - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            else:
+                # Running behind: stamp with the real time so delay doesn't build up
+                target = int((time.monotonic() - self.clock_start) * VIDEO_CLOCK_RATE)
+                await asyncio.sleep(0)
+            self.last_pts = target
+        return self.last_pts, Fraction(1, VIDEO_CLOCK_RATE)
 
     async def recv(self):
         """
@@ -196,7 +239,7 @@ class PiCameraTrack(VideoStreamTrack):
                 logger.warning("Camera reconnection failed, continuing with test pattern")
 
         # Generate test pattern (color bars)
-        width, height = 1280, 720
+        width, height = self.width, self.height
 
         # Create color bars
         img = np.zeros((height, width, 3), dtype=np.uint8)
@@ -220,9 +263,6 @@ class PiCameraTrack(VideoStreamTrack):
         frame.pts = pts
         frame.time_base = time_base
 
-        # Wait to maintain ~30 fps
-        await asyncio.sleep(1 / 30)
-
         return frame
 
     def stop(self):
@@ -245,11 +285,17 @@ class CameraBroadcaster:
     """
     Manages WebRTC connections to multiple camera endpoints
     """
-    def __init__(self, server_url: str, camera_name: str, endpoints: list, verify_ssl: bool = False):
+    def __init__(self, server_url: str, camera_name: str, endpoints: list, verify_ssl: bool = False,
+                 video_width: int = DEFAULT_VIDEO["video_width"],
+                 video_height: int = DEFAULT_VIDEO["video_height"],
+                 video_fps: int = DEFAULT_VIDEO["video_fps"]):
         self.server_url = server_url
         self.camera_name = camera_name
         self.endpoints = endpoints
         self.verify_ssl = verify_ssl
+        self.video_width = video_width
+        self.video_height = video_height
+        self.video_fps = video_fps
 
         # Socket.io client
         self.sio = socketio.AsyncClient(
@@ -388,7 +434,7 @@ class CameraBroadcaster:
 
         # Add video track (camera opens on first viewer, see _release_camera_if_idle for closing)
         if not self.video_track or self.video_track.readyState == "ended":
-            self.video_track = PiCameraTrack()
+            self.video_track = PiCameraTrack(self.video_width, self.video_height, self.video_fps)
 
         pc.addTrack(self.relay.subscribe(self.video_track))
         logger.info(f"Added video track to peer connection for {endpoint}/{peer_id}")
@@ -601,6 +647,7 @@ class CameraBroadcaster:
         logger.info(f"Connecting to {self.server_url}")
         logger.info(f"Broadcasting to endpoints: {', '.join(self.endpoints)}")
         logger.info(f"Camera name: {self.camera_name}")
+        logger.info(f"Video: {self.video_width}x{self.video_height} @ {self.video_fps} fps")
 
         # The server scopes every socket to ONE endpoint via the ?endpoint= handshake
         # query (index.js io.on('connection')). Without it, all camera events are ignored.
@@ -649,7 +696,8 @@ async def main():
         "server_url": "https://localhost:55556",
         "camera_name": "📹 Pi Camera",
         "endpoints": ["jim", "katie", "jacob", "maddie", "mark", "nina", "onboard"],
-        "verify_ssl": False
+        "verify_ssl": False,
+        **DEFAULT_VIDEO
     }
 
     # Load from file if exists
@@ -675,7 +723,10 @@ async def main():
         server_url=config["server_url"],
         camera_name=config["camera_name"],
         endpoints=config["endpoints"],
-        verify_ssl=config["verify_ssl"]
+        verify_ssl=config["verify_ssl"],
+        video_width=positive_int(config, "video_width"),
+        video_height=positive_int(config, "video_height"),
+        video_fps=positive_int(config, "video_fps")
     )
 
     try:

@@ -104,7 +104,10 @@ Edit `pi_camera_config.json` to match your setup:
   "server_url": "https://your-domain.com:55556",
   "camera_name": "📹 Pi Camera",
   "endpoints": ["jimcamera"],
-  "verify_ssl": false
+  "verify_ssl": false,
+  "video_width": 640,
+  "video_height": 480,
+  "video_fps": 15
 }
 ```
 
@@ -114,6 +117,7 @@ Edit `pi_camera_config.json` to match your setup:
 - `camera_name`: Display name that appears in camera rooms (supports emojis!)
 - `endpoints`: The camera page to broadcast to, **including the `camera` suffix** (e.g. `jimcamera` for `https://your-domain.com:55556/jimcamera`). Without the suffix the service connects but the camera never appears. Only the first entry is used.
 - `verify_ssl`: Set to `true` if using valid SSL certificate, `false` for self-signed
+- `video_width`, `video_height`, `video_fps`: Video size and frame rate (default 640x480 at 15 fps). Lower values use less CPU and power
 
 ### 5. Test the Broadcaster
 
@@ -245,17 +249,17 @@ You can run multiple instances with different cameras by:
 
 ### Custom Video Settings
 
-Edit `pi_camera_broadcaster.py` to adjust video quality:
+Set the video size and frame rate in `pi_camera_config.json`, then restart the service:
 
-```python
-# In PiCameraTrack.__init__(), around line 49:
-config = self.camera.create_video_configuration(
-    main={"size": (1920, 1080), "format": "RGB888"},  # Higher resolution
-    controls={"FrameRate": 60}  # Higher framerate
-)
+```json
+  "video_width": 640,
+  "video_height": 480,
+  "video_fps": 15
 ```
 
-Note: Higher settings require more CPU and bandwidth.
+These are also the defaults if you leave them out. For a sharper picture, try `1280`, `720` and `30`. Higher settings use more CPU, power and bandwidth.
+
+If the camera doesn't support the exact values, it uses the nearest mode it has. The log line `USB Camera initialized successfully (...)` shows what was actually chosen.
 
 ### Adding Audio
 
