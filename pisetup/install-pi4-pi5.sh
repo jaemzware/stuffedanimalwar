@@ -120,6 +120,17 @@ smbpasswd -a jaemzware
 systemctl enable smbd
 systemctl restart smbd
 
+echo "[3.5/12] Enabling VNC (remote desktop)..."
+# raspi-config picks the right VNC server for the OS (0 = enable).
+# A failure here shouldn't abort the rest of the install.
+VNC_ENABLED=false
+if command -v raspi-config &> /dev/null && raspi-config nonint do_vnc 0; then
+    VNC_ENABLED=true
+    echo "  - VNC enabled"
+else
+    echo "  - WARNING: could not enable VNC. Turn it on later with: sudo raspi-config (Interface Options > VNC)"
+fi
+
 echo "[4/12] Installing Node.js..."
 if ! command -v node &> /dev/null; then
     curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
@@ -351,6 +362,14 @@ echo "Network access via SMB:"
 echo "  - Server: \\\\$HOSTNAME.local\\jaemzware"
 echo "  - macOS: smb://$HOSTNAME.local/jaemzware"
 echo "  - Username: jaemzware"
+echo ""
+if [ "$VNC_ENABLED" = true ]; then
+    echo "Remote desktop via VNC:"
+    echo "  - Address: $HOSTNAME.local (port 5900)"
+    echo "  - Log in with the jaemzware username and password"
+else
+    echo "Remote desktop via VNC: NOT enabled (see warning above)"
+fi
 echo ""
 echo "Reboot now? (y/n)"
 read -r response

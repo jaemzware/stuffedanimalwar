@@ -348,6 +348,17 @@ This variant:
 - ✅ Includes all dual WiFi setup features
 - ✅ Uses `nginx-marginalway.conf` for `marginalway.local`
 - ✅ Access services at `https://marginalway.local/`
+- ✅ Enables VNC (remote desktop)
+
+**Remote Desktop (VNC):**
+
+The installer turns VNC on. Connect with a VNC viewer (e.g. RealVNC Viewer or TigerVNC) to `marginalway.local` (port 5900) and log in as `jaemzware` with your Pi password. VNC shares the desktop, so the Pi must boot to the desktop, not the console.
+
+To turn it on for a Pi that is already installed:
+
+```bash
+sudo raspi-config nonint do_vnc 0   # 0 = on, 1 = off
+```
 
 **Suggested Credentials:**
 
