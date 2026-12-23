@@ -2974,6 +2974,10 @@
                         console.log('Adding mic track to peer:', peerId, 'kind:', track.kind);
                         pc.addTrack(track, localMicStream);
                     });
+                } else if (socket.id < peerId) {
+                    // We make the first offer (lower id), and a peer can only answer with
+                    // audio if the offer has a slot for it (e.g. the Pi camera's microphone)
+                    pc.addTransceiver('audio', { direction: 'recvonly' });
                 }
 
                 pc.onicecandidate = function(event) {

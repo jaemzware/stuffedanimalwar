@@ -8,14 +8,15 @@ import asyncio
 import json
 import logging
 import os
-import sys
+import re
 import time
-from typing import Dict, Set
+from typing import Dict
 import ssl
 
 import socketio
-from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, VideoStreamTrack, RTCConfiguration, RTCIceServer
+from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack, RTCConfiguration, RTCIceServer
 from aiortc.contrib.media import MediaPlayer, MediaRelay
+from aiortc.mediastreams import MediaStreamError
 from aiortc.sdp import candidate_from_sdp
 from av import VideoFrame
 from fractions import Fraction
@@ -32,8 +33,6 @@ except ImportError:
 
 try:
     from picamera2 import Picamera2
-    from picamera2.encoders import H264Encoder
-    from picamera2.outputs import FileOutput
     PICAMERA_AVAILABLE = True
 except ImportError:
     PICAMERA_AVAILABLE = False
@@ -47,16 +46,49 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Video defaults, overridable in pi_camera_config.json. Kept low so a Pi on battery or with
+# little RAM stays stable.
+DEFAULT_VIDEO = {"video_width": 640, "video_height": 480, "video_fps": 15}
+VIDEO_CLOCK_RATE = 90000  # RTP video clock
+
+
+def positive_int(config: dict, key: str) -> int:
+    """Read a whole number above 0 from config, falling back to the default if it's invalid."""
+    value = config.get(key)
+    if type(value) is int and value > 0:
+        return value
+    logger.warning(f"Invalid {key}={value!r} in config, using {DEFAULT_VIDEO[key]}")
+    return DEFAULT_VIDEO[key]
+
+
+def find_microphone(pcm_list: str = "/proc/asound/pcm"):
+    """ALSA name of the first recording device (e.g. a webcam's built-in mic), or None."""
+    try:
+        with open(pcm_list) as f:
+            for line in f:
+                # e.g. "02-00: USB Audio : USB Audio : capture 1"
+                match = re.match(r"(\d+)-(\d+):.*\bcapture\b", line)
+                if match:
+                    # plughw converts to whatever sample rate and channels we ask for
+                    return f"plughw:{int(match[1])},{int(match[2])}"
+    except OSError as e:
+        logger.warning(f"Could not list audio devices: {e}")
+    return None
+
 
 class PiCameraTrack(VideoStreamTrack):
     """
     Video track that streams from USB camera or Raspberry Pi camera
     """
-    def __init__(self):
+    def __init__(self, width: int, height: int, fps: int):
         super().__init__()
+        self.width = width
+        self.height = height
+        self.fps = fps
+        self.clock_start = None
+        self.last_pts = 0
         self.camera = None
         self.camera_type = None
-        self.frame_count = 0
 
         # Health check / reconnect settings
         self.consecutive_failures = 0
@@ -87,12 +119,17 @@ class PiCameraTrack(VideoStreamTrack):
         # Try USB camera first (OpenCV)
         if OPENCV_AVAILABLE:
             try:
-                cap = cv2.VideoCapture(0)
+                # Use V4L2 directly: OpenCV's default GStreamer backend can fail with
+                # "Internal data stream error" on USB webcams.
+                cap = cv2.VideoCapture(0, cv2.CAP_V4L2)
                 if cap.isOpened():
+                    # Ask for MJPEG (must be set before the size): many USB 2.0 webcams
+                    # can't deliver uncompressed 720p at 30 fps.
+                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
                     # Set camera properties for better quality
-                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-                    cap.set(cv2.CAP_PROP_FPS, 30)
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+                    cap.set(cv2.CAP_PROP_FPS, self.fps)
                     # Read a test frame to verify camera is working
                     ret, _ = cap.read()
                     if ret:
@@ -100,7 +137,12 @@ class PiCameraTrack(VideoStreamTrack):
                         self.camera_type = "usb"
                         self.consecutive_failures = 0
                         self.last_successful_frame_time = time.time()
-                        logger.info("USB Camera initialized successfully")
+                        # The webcam picks its nearest supported mode, so log what we really got
+                        logger.info(
+                            "USB Camera initialized successfully "
+                            f"({int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
+                            f"@ {cap.get(cv2.CAP_PROP_FPS):g} fps)"
+                        )
                     else:
                         logger.warning("USB camera opened but failed to read test frame")
                         cap.release()
@@ -115,8 +157,8 @@ class PiCameraTrack(VideoStreamTrack):
                 picam = Picamera2()
                 # Configure for video streaming
                 config = picam.create_video_configuration(
-                    main={"size": (1280, 720), "format": "RGB888"},
-                    controls={"FrameRate": 30}
+                    main={"size": (self.width, self.height), "format": "RGB888"},
+                    controls={"FrameRate": self.fps}
                 )
                 picam.configure(config)
                 picam.start()
@@ -132,6 +174,24 @@ class PiCameraTrack(VideoStreamTrack):
             logger.warning("No camera found - using test pattern")
 
         self.last_reconnect_attempt = time.time()
+
+    async def next_timestamp(self):
+        """Pace frames at self.fps (aiortc's own version is fixed at 30 fps)."""
+        if self.readyState != "live":
+            raise MediaStreamError
+        if self.clock_start is None:
+            self.clock_start = time.monotonic()
+        else:
+            target = self.last_pts + VIDEO_CLOCK_RATE // self.fps
+            wait = self.clock_start + target / VIDEO_CLOCK_RATE - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            else:
+                # Running behind: stamp with the real time so delay doesn't build up
+                target = int((time.monotonic() - self.clock_start) * VIDEO_CLOCK_RATE)
+                await asyncio.sleep(0)
+            self.last_pts = target
+        return self.last_pts, Fraction(1, VIDEO_CLOCK_RATE)
 
     async def recv(self):
         """
@@ -191,7 +251,7 @@ class PiCameraTrack(VideoStreamTrack):
                 logger.warning("Camera reconnection failed, continuing with test pattern")
 
         # Generate test pattern (color bars)
-        width, height = 1280, 720
+        width, height = self.width, self.height
 
         # Create color bars
         img = np.zeros((height, width, 3), dtype=np.uint8)
@@ -215,9 +275,6 @@ class PiCameraTrack(VideoStreamTrack):
         frame.pts = pts
         frame.time_base = time_base
 
-        # Wait to maintain ~30 fps
-        await asyncio.sleep(1 / 30)
-
         return frame
 
     def stop(self):
@@ -240,11 +297,19 @@ class CameraBroadcaster:
     """
     Manages WebRTC connections to multiple camera endpoints
     """
-    def __init__(self, server_url: str, camera_name: str, endpoints: list, verify_ssl: bool = False):
+    def __init__(self, server_url: str, camera_name: str, endpoints: list, verify_ssl: bool = False,
+                 video_width: int = DEFAULT_VIDEO["video_width"],
+                 video_height: int = DEFAULT_VIDEO["video_height"],
+                 video_fps: int = DEFAULT_VIDEO["video_fps"],
+                 microphone_enabled: bool = False):
         self.server_url = server_url
         self.camera_name = camera_name
         self.endpoints = endpoints
         self.verify_ssl = verify_ssl
+        self.video_width = video_width
+        self.video_height = video_height
+        self.video_fps = video_fps
+        self.microphone_enabled = microphone_enabled
 
         # Socket.io client
         self.sio = socketio.AsyncClient(
@@ -258,6 +323,7 @@ class CameraBroadcaster:
         # One camera source, fanned out to every peer through a relay. Each peer gets its own
         # proxy track, so closing a peer stops only its proxy, never the camera itself.
         self.video_track = None
+        self.audio_track = None  # microphone, shared the same way
         self.relay = MediaRelay()
 
         # Setup Socket.io event handlers
@@ -307,47 +373,36 @@ class CameraBroadcaster:
                 elif event == f"{prefix}rosterresponse":
                     await self.handle_roster_response(endpoint, data)
 
-    def _register_endpoint_handlers(self, endpoint: str):
-        """Register Socket.io handlers for a specific endpoint"""
-        event_prefix = f"{endpoint}camera"
-
-        # Handle incoming offers
-        async def handle_offer(data):
-            await self.handle_remote_offer(endpoint, data)
-        self.sio.on(f"{event_prefix}voiceoffer", handle_offer)
-
-        # Handle incoming answers
-        async def handle_answer(data):
-            await self.handle_remote_answer(endpoint, data)
-        self.sio.on(f"{event_prefix}voiceanswer", handle_answer)
-
-        # Handle ICE candidates
-        async def handle_ice_candidate(data):
-            await self.handle_remote_ice_candidate(endpoint, data)
-        self.sio.on(f"{event_prefix}voiceicecandidate", handle_ice_candidate)
-
-        # Handle peer connections (new peer joined)
-        async def handle_peer_connect(data):
-            logger.info(f"Handler triggered for {endpoint}connect with data: {data}")
-            await self.handle_peer_join(endpoint, data)
-        self.sio.on(f"{event_prefix}connect", handle_peer_connect)
-
-        # Handle peer disconnections
-        async def handle_peer_disconnect(data):
-            await self.handle_peer_leave(endpoint, data)
-        self.sio.on(f"{event_prefix}disconnect", handle_peer_disconnect)
-
-        # Handle reconnect requests
-        async def handle_reconnect(data):
-            await self.handle_reconnect_request(endpoint, data)
-        self.sio.on(f"{event_prefix}reconnect", handle_reconnect)
-
     async def send_name_updates(self):
         """Send camera name to all endpoints"""
         for endpoint in self.endpoints:
             event_name = f"{endpoint}camera" + "nameupdate"
             await self.sio.emit(event_name, {"cameraName": self.camera_name})
             logger.info(f"Sent name update to {endpoint}: {self.camera_name}")
+
+    def _open_microphone(self):
+        """Open the microphone if enabled and not already open. Video carries on without it."""
+        if not self.microphone_enabled:
+            return
+        if self.audio_track and self.audio_track.readyState == "live":
+            return
+        self.audio_track = None
+        device = find_microphone()
+        if not device:
+            logger.warning("Microphone enabled but none found - sending video only")
+            return
+        try:
+            self.audio_track = MediaPlayer(device, format="alsa").audio
+            logger.info(f"Microphone opened ({device})")
+        except Exception as e:
+            logger.error(f"Failed to open microphone {device}: {e} - sending video only")
+
+    @staticmethod
+    def _send_only(pc: RTCPeerConnection):
+        """Refuse media from viewers. Nothing here plays it, and aiortc keeps every unread
+        frame, so a viewer's own camera would fill the Pi's memory within a minute or so."""
+        for transceiver in pc.getTransceivers():
+            transceiver.direction = "sendonly" if transceiver.sender.track else "inactive"
 
     async def create_peer_connection(self, endpoint: str, peer_id: str) -> RTCPeerConnection:
         """Create a new RTCPeerConnection for a peer"""
@@ -383,10 +438,15 @@ class CameraBroadcaster:
 
         # Add video track (camera opens on first viewer, see _release_camera_if_idle for closing)
         if not self.video_track or self.video_track.readyState == "ended":
-            self.video_track = PiCameraTrack()
+            self.video_track = PiCameraTrack(self.video_width, self.video_height, self.video_fps)
 
         pc.addTrack(self.relay.subscribe(self.video_track))
         logger.info(f"Added video track to peer connection for {endpoint}/{peer_id}")
+        self._open_microphone()
+        if self.audio_track:
+            pc.addTrack(self.relay.subscribe(self.audio_track))
+            logger.info(f"Added audio track to peer connection for {endpoint}/{peer_id}")
+        self._send_only(pc)
 
         # Setup event handlers
         @pc.on("icecandidate")
@@ -506,6 +566,7 @@ class CameraBroadcaster:
             sdp=offer["sdp"],
             type=offer["type"]
         ))
+        self._send_only(pc)  # again, as the offer may have added viewer tracks
         answer = await pc.createAnswer()
         await pc.setLocalDescription(answer)
 
@@ -583,19 +644,25 @@ class CameraBroadcaster:
         self._release_camera_if_idle()
 
     def _release_camera_if_idle(self):
-        """Turn the camera off when no viewer is left; the next viewer reopens it."""
+        """Turn the camera and microphone off when no viewer is left; the next viewer reopens them."""
         if any(self.peer_connections.values()):
             return
         if self.video_track:
             self.video_track.stop()
             self.video_track = None
             logger.info("No viewers left, camera off")
+        if self.audio_track:
+            self.audio_track.stop()
+            self.audio_track = None
+            logger.info("No viewers left, microphone off")
 
     async def start(self):
         """Start the broadcaster"""
         logger.info(f"Connecting to {self.server_url}")
         logger.info(f"Broadcasting to endpoints: {', '.join(self.endpoints)}")
         logger.info(f"Camera name: {self.camera_name}")
+        logger.info(f"Video: {self.video_width}x{self.video_height} @ {self.video_fps} fps")
+        logger.info(f"Microphone: {'on' if self.microphone_enabled else 'off'}")
 
         # The server scopes every socket to ONE endpoint via the ?endpoint= handshake
         # query (index.js io.on('connection')). Without it, all camera events are ignored.
@@ -626,6 +693,8 @@ class CameraBroadcaster:
         # Stop video track
         if self.video_track:
             self.video_track.stop()
+        if self.audio_track:
+            self.audio_track.stop()
 
         # Disconnect from Socket.io
         await self.sio.disconnect()
@@ -644,7 +713,9 @@ async def main():
         "server_url": "https://localhost:55556",
         "camera_name": "📹 Pi Camera",
         "endpoints": ["jim", "katie", "jacob", "maddie", "mark", "nina", "onboard"],
-        "verify_ssl": False
+        "verify_ssl": False,
+        **DEFAULT_VIDEO,
+        "microphone_enabled": False
     }
 
     # Load from file if exists
@@ -665,12 +736,20 @@ async def main():
     if os.environ.get("ENDPOINTS"):
         config["endpoints"] = os.environ.get("ENDPOINTS").split(",")
 
+    if not isinstance(config["microphone_enabled"], bool):
+        logger.warning(f"microphone_enabled must be true or false, not {config['microphone_enabled']!r}: leaving it off")
+        config["microphone_enabled"] = False
+
     # Create and start broadcaster
     broadcaster = CameraBroadcaster(
         server_url=config["server_url"],
         camera_name=config["camera_name"],
         endpoints=config["endpoints"],
-        verify_ssl=config["verify_ssl"]
+        verify_ssl=config["verify_ssl"],
+        video_width=positive_int(config, "video_width"),
+        video_height=positive_int(config, "video_height"),
+        video_fps=positive_int(config, "video_fps"),
+        microphone_enabled=config["microphone_enabled"]
     )
 
     try:

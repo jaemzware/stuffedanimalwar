@@ -65,6 +65,38 @@ refresh_mdns() {
     systemctl restart avahi-daemon 2>/dev/null || log "Warning: could not restart avahi-daemon"
 }
 
+# Recreate the hotspot profile if it's missing (e.g. deleted along with other saved networks).
+# Without it, a Pi with no home WiFi can only be reached over Ethernet.
+# Keep these settings in sync with install-pi4-pi5.sh and install-pizero2w.sh.
+ensure_ap_profile() {
+    if nmcli connection show "$AP_CONNECTION" &>/dev/null; then
+        return
+    fi
+
+    log "Hotspot profile $AP_CONNECTION is missing. Recreating it..."
+
+    # Every model except the Pi Zero 2 uses a fixed channel to avoid driver errors
+    local channel_args=(802-11-wireless.channel 6)
+    if tr -d '\0' < /proc/device-tree/model 2>/dev/null | grep -q "Raspberry Pi Zero 2"; then
+        channel_args=()
+    fi
+
+    if nmcli connection add type wifi ifname wlan0 con-name "$AP_CONNECTION" autoconnect no ssid "$AP_CONNECTION" >/dev/null &&
+       nmcli connection modify "$AP_CONNECTION" \
+            802-11-wireless.mode ap \
+            802-11-wireless.band bg \
+            "${channel_args[@]}" \
+            ipv4.method shared \
+            wifi-sec.key-mgmt wpa-psk \
+            wifi-sec.psk "stuffedanimal"; then
+        log "Hotspot profile recreated"
+    else
+        log "ERROR: Could not recreate the hotspot profile"
+        # Don't leave a half-configured profile behind, so the next boot tries again
+        nmcli connection delete "$AP_CONNECTION" &>/dev/null || true
+    fi
+}
+
 # Give NetworkManager time to fully initialize
 log "Waiting for NetworkManager to be ready..."
 sleep 5
@@ -75,6 +107,8 @@ if ! systemctl is-active --quiet NetworkManager; then
     exit 1
 fi
 
+ensure_ap_profile
+
 # Ensure AP mode is down before we start
 log "Ensuring AP mode is disabled before connection attempt..."
 nmcli connection down "$AP_CONNECTION" 2>/dev/null || true
@@ -82,6 +116,11 @@ nmcli connection down "$AP_CONNECTION" 2>/dev/null || true
 # Check if credentials file exists
 if [ ! -f "$CREDS_FILE" ]; then
     log "No credentials file found. Starting in AP mode."
+    # Credentials were cleared (e.g. Clear & Reboot on /setup), so forget the saved network too
+    if nmcli connection show "$HOME_CONNECTION" &>/dev/null; then
+        log "Forgetting saved home WiFi ($HOME_CONNECTION)"
+        nmcli connection delete "$HOME_CONNECTION" &>/dev/null || log "Warning: could not delete $HOME_CONNECTION"
+    fi
     restore_led
     nmcli connection up "$AP_CONNECTION" 2>/dev/null || log "Failed to start AP mode"
     refresh_mdns

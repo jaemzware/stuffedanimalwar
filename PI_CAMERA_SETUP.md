@@ -1,10 +1,10 @@
 # Raspberry Pi Camera WebRTC Broadcaster Setup
 
-This guide explains how to set up the Pi camera as a permanent WebRTC participant in all camera rooms.
+This guide explains how to set up the Pi camera as a permanent WebRTC participant in one camera room.
 
 ## Overview
 
-The `pi_camera_broadcaster.py` script connects your Raspberry Pi's onboard camera to all camera endpoints in Stuffed Animal War. It acts as a WebRTC peer, just like a browser client, but runs as a background service without needing a browser.
+The `pi_camera_broadcaster.py` script connects a USB webcam or Pi camera to **one** Stuffed Animal War camera room: the one set in `endpoints` in `pi_camera_config.json`. It won't appear in any other room. It acts as a WebRTC peer, just like a browser client, but runs as a background service without needing a browser.
 
 ## Architecture
 
@@ -79,7 +79,7 @@ sudo apt install -y python3-picamera2
 Navigate to your stuffedanimalwar directory and create a virtual environment:
 
 ```bash
-cd /path/to/stuffedanimalwar
+cd /home/jaemzware/stuffedanimalwar
 
 # Create a virtual environment
 python3 -m venv venv --system-site-packages
@@ -103,25 +103,25 @@ Edit `pi_camera_config.json` to match your setup:
 {
   "server_url": "https://your-domain.com:55556",
   "camera_name": "📹 Pi Camera",
-  "endpoints": [
-    "jim",
-    "katie",
-    "jacob",
-    "maddie",
-    "mark",
-    "nina",
-    "onboard"
-  ],
-  "verify_ssl": false
+  "endpoints": ["jimcamera"],
+  "verify_ssl": false,
+  "video_width": 640,
+  "video_height": 480,
+  "video_fps": 15,
+  "microphone_enabled": false
 }
 ```
+
+> **Note:** Only one endpoint is supported at this time. `endpoints` is a list, but only the first entry is used and any others are ignored.
 
 **Configuration Options:**
 
 - `server_url`: Your Stuffed Animal War server URL (must match the HTTPS server)
 - `camera_name`: Display name that appears in camera rooms (supports emojis!)
-- `endpoints`: List of endpoints to broadcast to (gets all by default)
+- `endpoints`: The camera page to broadcast to, **including the `camera` suffix** (e.g. `jimcamera` for `https://your-domain.com:55556/jimcamera`). Without the suffix the service connects but the camera never appears.
 - `verify_ssl`: Set to `true` if using valid SSL certificate, `false` for self-signed
+- `video_width`, `video_height`, `video_fps`: Video size and frame rate (default 640x480 at 15 fps). Lower values use less CPU and power
+- `microphone_enabled`: `true` to also send sound from the camera's microphone, `false` (default) for video only
 
 ### 5. Test the Broadcaster
 
@@ -139,14 +139,13 @@ You should see output like:
 2025-11-28 15:00:00 - __main__ - INFO - Loaded configuration from pi_camera_config.json
 2025-11-28 15:00:00 - __main__ - INFO - Pi Camera initialized successfully
 2025-11-28 15:00:00 - __main__ - INFO - Connecting to https://your-domain.com:55556
-2025-11-28 15:00:00 - __main__ - INFO - Broadcasting to endpoints: jim, katie, jacob, maddie, mark, nina, onboard
+2025-11-28 15:00:00 - __main__ - INFO - Broadcasting to endpoints: jimcamera
 2025-11-28 15:00:00 - __main__ - INFO - Camera name: 📹 Pi Camera
 2025-11-28 15:00:01 - __main__ - INFO - Connected to Socket.io server
-2025-11-28 15:00:01 - __main__ - INFO - Sent name update to jim: 📹 Pi Camera
-...
+2025-11-28 15:00:01 - __main__ - INFO - Sent name update to jimcamera: 📹 Pi Camera
 ```
 
-Open a browser to one of your camera endpoints (e.g., `https://your-domain.com:55556/jimcamera`) and you should see the Pi camera appear in the grid!
+Open a browser to the camera room you configured (e.g., `https://your-domain.com:55556/jimcamera`) and you should see the Pi camera appear in the grid!
 
 Press `Ctrl+C` to stop the test.
 
@@ -196,7 +195,7 @@ You can also configure the broadcaster using environment variables (useful for D
 ```bash
 export SERVER_URL="https://your-domain.com:55556"
 export CAMERA_NAME="📹 Living Room Pi"
-export ENDPOINTS="jim,katie,jacob"
+export ENDPOINTS="jimcamera"
 python3 pi_camera_broadcaster.py
 ```
 
@@ -246,7 +245,7 @@ If you see color bars instead of the camera feed:
 
 ### Multiple Cameras
 
-You can run multiple instances with different cameras by:
+Each instance uses one camera in one room, and two instances can't share the same camera. To put different cameras in the same room or in different rooms, run multiple instances by:
 
 1. Creating multiple config files (e.g., `pi_camera_config_front.json`, `pi_camera_config_back.json`)
 2. Modifying the script to select different camera devices
@@ -254,25 +253,33 @@ You can run multiple instances with different cameras by:
 
 ### Custom Video Settings
 
-Edit `pi_camera_broadcaster.py` to adjust video quality:
+Set the video size and frame rate in `pi_camera_config.json`, then restart the service:
 
-```python
-# In PiCameraTrack.__init__(), around line 49:
-config = self.camera.create_video_configuration(
-    main={"size": (1920, 1080), "format": "RGB888"},  # Higher resolution
-    controls={"FrameRate": 60}  # Higher framerate
-)
+```json
+  "video_width": 640,
+  "video_height": 480,
+  "video_fps": 15
 ```
 
-Note: Higher settings require more CPU and bandwidth.
+These are also the defaults if you leave them out. For a sharper picture, try `1280`, `720` and `30`. Higher settings use more CPU, power and bandwidth.
 
-### Adding Audio
+If the camera doesn't support the exact values, it uses the nearest mode it has. The log line `USB Camera initialized successfully (...)` shows what was actually chosen.
 
-The current implementation is video-only. To add audio:
+### Microphone
 
-1. Add an audio track to the RTCPeerConnection
-2. Capture audio from a USB microphone or I2S device
-3. Use `aiortc`'s audio capabilities to stream it
+To send sound as well as video, set this in `pi_camera_config.json` and restart the service:
+
+```json
+  "microphone_enabled": true
+```
+
+It's `false` by default. The script uses the first recording device it finds, such as a USB webcam's built-in microphone. If there isn't one, it logs a warning and sends video only.
+
+- **Anyone who can open the camera room can listen**, so only turn it on where people know they may be heard.
+- Viewers hear nothing until they tick **Accept Remote Audio** on the camera page.
+- The microphone is only open while someone is viewing the room.
+
+To check that the Pi sees a microphone, run `arecord -l`.
 
 ## System Requirements
 
@@ -293,7 +300,7 @@ The current implementation is video-only. To add audio:
 1. **Disable desktop**: Run headless for better performance
 2. **Overclock**: Safely overclock the Pi if needed
 3. **Reduce resolution**: Lower resolution uses less CPU
-4. **Limit endpoints**: Broadcast to fewer endpoints if needed
+4. **Limit viewers**: Each viewer adds video encoding work
 
 ## Security Considerations
 
@@ -305,10 +312,10 @@ The current implementation is video-only. To add audio:
 ## How It Works
 
 1. **Startup**: Script initializes Pi camera and connects to Socket.io server
-2. **Name Broadcast**: Sends camera name to all configured endpoints
-3. **Peer Discovery**: Listens for new peers joining camera rooms
+2. **Name Broadcast**: Sends camera name to the configured room
+3. **Peer Discovery**: Listens for new peers joining that room
 4. **WebRTC Setup**: Creates peer connections using STUN for NAT traversal
-5. **Media Streaming**: Streams H.264 video from Pi camera to all connected peers
+5. **Media Streaming**: Streams H.264 video from Pi camera to all connected peers in the room
 6. **Reconnection**: Automatically reconnects if connection drops
 
 The broadcaster acts just like a browser client, participating in the same WebRTC mesh as all other peers.
