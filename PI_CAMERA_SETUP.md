@@ -1,10 +1,10 @@
 # Raspberry Pi Camera WebRTC Broadcaster Setup
 
-This guide explains how to set up the Pi camera as a permanent WebRTC participant in all camera rooms.
+This guide explains how to set up the Pi camera as a permanent WebRTC participant in one camera room.
 
 ## Overview
 
-The `pi_camera_broadcaster.py` script connects your Raspberry Pi's onboard camera to all camera endpoints in Stuffed Animal War. It acts as a WebRTC peer, just like a browser client, but runs as a background service without needing a browser.
+The `pi_camera_broadcaster.py` script connects a USB webcam or Pi camera to **one** Stuffed Animal War camera room: the one set in `endpoints` in `pi_camera_config.json`. It won't appear in any other room. It acts as a WebRTC peer, just like a browser client, but runs as a background service without needing a browser.
 
 ## Architecture
 
@@ -111,11 +111,13 @@ Edit `pi_camera_config.json` to match your setup:
 }
 ```
 
+> **Note:** Only one endpoint is supported at this time. `endpoints` is a list, but only the first entry is used and any others are ignored.
+
 **Configuration Options:**
 
 - `server_url`: Your Stuffed Animal War server URL (must match the HTTPS server)
 - `camera_name`: Display name that appears in camera rooms (supports emojis!)
-- `endpoints`: The camera page to broadcast to, **including the `camera` suffix** (e.g. `jimcamera` for `https://your-domain.com:55556/jimcamera`). Without the suffix the service connects but the camera never appears. Only the first entry is used.
+- `endpoints`: The camera page to broadcast to, **including the `camera` suffix** (e.g. `jimcamera` for `https://your-domain.com:55556/jimcamera`). Without the suffix the service connects but the camera never appears.
 - `verify_ssl`: Set to `true` if using valid SSL certificate, `false` for self-signed
 - `video_width`, `video_height`, `video_fps`: Video size and frame rate (default 640x480 at 15 fps). Lower values use less CPU and power
 
@@ -141,7 +143,7 @@ You should see output like:
 2025-11-28 15:00:01 - __main__ - INFO - Sent name update to jimcamera: 📹 Pi Camera
 ```
 
-Open a browser to one of your camera endpoints (e.g., `https://your-domain.com:55556/jimcamera`) and you should see the Pi camera appear in the grid!
+Open a browser to the camera room you configured (e.g., `https://your-domain.com:55556/jimcamera`) and you should see the Pi camera appear in the grid!
 
 Press `Ctrl+C` to stop the test.
 
@@ -241,7 +243,7 @@ If you see color bars instead of the camera feed:
 
 ### Multiple Cameras
 
-You can run multiple instances with different cameras by:
+Each instance uses one camera in one room, and two instances can't share the same camera. To put different cameras in the same room or in different rooms, run multiple instances by:
 
 1. Creating multiple config files (e.g., `pi_camera_config_front.json`, `pi_camera_config_back.json`)
 2. Modifying the script to select different camera devices
@@ -288,7 +290,7 @@ The current implementation is video-only. To add audio:
 1. **Disable desktop**: Run headless for better performance
 2. **Overclock**: Safely overclock the Pi if needed
 3. **Reduce resolution**: Lower resolution uses less CPU
-4. **Limit endpoints**: Broadcast to fewer endpoints if needed
+4. **Limit viewers**: Each viewer adds video encoding work
 
 ## Security Considerations
 
@@ -300,10 +302,10 @@ The current implementation is video-only. To add audio:
 ## How It Works
 
 1. **Startup**: Script initializes Pi camera and connects to Socket.io server
-2. **Name Broadcast**: Sends camera name to all configured endpoints
-3. **Peer Discovery**: Listens for new peers joining camera rooms
+2. **Name Broadcast**: Sends camera name to the configured room
+3. **Peer Discovery**: Listens for new peers joining that room
 4. **WebRTC Setup**: Creates peer connections using STUN for NAT traversal
-5. **Media Streaming**: Streams H.264 video from Pi camera to all connected peers
+5. **Media Streaming**: Streams H.264 video from Pi camera to all connected peers in the room
 6. **Reconnection**: Automatically reconnects if connection drops
 
 The broadcaster acts just like a browser client, participating in the same WebRTC mesh as all other peers.
