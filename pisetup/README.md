@@ -27,7 +27,7 @@ The Pi automatically falls back to AP mode if it can't connect to your saved WiF
 **Choose your installation path:**
 
 - **Pi Zero 2 W with Raspberry Pi OS Lite (64-bit)**: Follow the standard installation below
-- **Pi 4 or Pi 5 with full Raspberry Pi OS (64-bit) and a custom hostname (default `marginalway`)**: Use `install-pi4-pi5.sh` (see Alternative Installation below)
+- **Pi 4 or Pi 5 with full Raspberry Pi OS (64-bit) (hostname is always `marginalway`)**: Use `install-pi4-pi5.sh` (see Alternative Installation below)
 
 ---
 
@@ -255,7 +255,7 @@ sudo tail -f /var/log/nginx/error.log
 ├── stuffedanimalwar/
 │   ├── pisetup/
 │   │   ├── install-pizero2w.sh           # Installation script (Pi Zero 2 W, OS Lite)
-│   │   ├── install-pi4-pi5.sh            # Installation script (Pi 4 / Pi 5, full OS, custom hostname)
+│   │   ├── install-pi4-pi5.sh            # Installation script (Pi 4 / Pi 5, full OS, marginalway hostname)
 │   │   ├── wifi-manager.sh               # WiFi fallback logic
 │   │   ├── wifi-manager.service          # Systemd service for WiFi
 │   │   ├── generate-certs.sh             # SSL certificate generation
@@ -326,34 +326,28 @@ To change these, edit `install-pizero2w.sh` before running.
 - `https://stuffedanimalwar.local:55557/live` - Backblaze B2 live recordings library (requires home WiFi with gateway)
 ---
 
-### Alternative Installation: Pi 4 / Pi 5 with Full OS and Custom Hostname
+### Alternative Installation: Pi 4 / Pi 5 with Full OS (`marginalway`)
 
-If you have a **Raspberry Pi 4 or Pi 5** with the **full 64-bit Raspberry Pi OS** and want a custom hostname (instead of `stuffedanimalwar`), use this installer:
+If you have a **Raspberry Pi 4 or Pi 5** with the **full 64-bit Raspberry Pi OS**, use this installer. It sets the hostname to `marginalway` (instead of `stuffedanimalwar`):
 
 ```bash
 cd /home/jaemzware/stuffedanimalwar/pisetup
 chmod +x install-pi4-pi5.sh
 
-# Default hostname (marginalway)
 sudo ./install-pi4-pi5.sh
-
-# Or specify a custom hostname for multiple devices
-sudo ./install-pi4-pi5.sh marginal1
-sudo ./install-pi4-pi5.sh marginal2
-sudo ./install-pi4-pi5.sh mycustomname
 ```
 
-**Hostname Parameter:**
-- If no hostname is provided, defaults to `marginalway`
-- Hostname must be alphanumeric (hyphens allowed, but not at start/end)
-- The script sets the system hostname, Samba netbios name, and displays correct URLs
+**The hostname is hardcoded to `marginalway`:**
+- Set the hostname to `marginalway` in Raspberry Pi Imager. If you choose a different one, the installer **overwrites it** with `marginalway`.
+- Custom hostnames are not currently supported. The script accepts a hostname argument, but don't use it: `generate-certs.sh` (SSL certificate) and `nginx-marginalway.conf` (including the HTTP → HTTPS redirect) still use `marginalway.local`.
+- For the same reason, keep `marginalway` as the Device Hostname on the `/setup` page.
+- Avoid running two of these Pis on the same network, since their hostnames will conflict.
 
 This variant:
 - ✅ Works with Raspberry Pi 5 and full OS (64-bit)
-- ✅ Supports custom hostnames for running multiple devices on the same network
 - ✅ Includes all dual WiFi setup features
-- ✅ Uses `nginx-marginalway.conf` for proper hostname routing
-- ✅ Access services at `https://{hostname}.local/`
+- ✅ Uses `nginx-marginalway.conf` for `marginalway.local`
+- ✅ Access services at `https://marginalway.local/`
 
 **Suggested Credentials:**
 
@@ -361,12 +355,12 @@ These are the recommended credentials for this installation (based on the initia
 
 - **Username:** `jaemzware`
 - **SSH Password:** `marginal`
-- **Hostname:** `marginalway` (or your custom hostname)
+- **Hostname:** `marginalway` (required)
 - **SMB Password:** `marginalway`
 - **WiFi SSID:** `StuffedAnimalWAP`
 - **WiFi Password:** `stuffedanimal`
 
-After installation, the Pi will boot into AP mode. Connect to **StuffedAnimalWAP** (password: **stuffedanimal**) and configure your home WiFi at `https://{hostname}.local/setup`.
+After installation, the Pi will boot into AP mode. Connect to **StuffedAnimalWAP** (password: **stuffedanimal**) and configure your home WiFi at `https://marginalway.local/setup`.
 
 ## Support
 
