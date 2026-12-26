@@ -142,6 +142,8 @@ function initializeSocketHandlers(){
 
             switch(action) {
                 case 'play':
+                    // Where the Presentation Alias started from (missing if their page is an older version)
+                    let masterTime = audioControlMsgObject.AUDIOCONTROLTIME;
                     // Check if we have the correct song loaded before playing
                     let masterSongUrl = audioControlMsgObject.AUDIOCONTROLSONGURL;
                     let currentSongUrl = $('#jaemzwaredynamicaudiosource').attr('src');
@@ -151,7 +153,14 @@ function initializeSocketHandlers(){
                         console.log('AUDIO SYNC: Loading correct song before playing:', masterSongUrl);
                         updateAudioSyncStatus('LOADING: syncing song...');
                         changeAudio(masterSongUrl, false); // Load and play immediately
+                        if(masterTime > 0) {
+                            cueAudioPosition(audioPlayer, masterTime);
+                        }
                     } else {
+                        // Catch up if the cued position was missed; small differences aren't worth a seek
+                        if(Number.isFinite(masterTime) && Math.abs(audioPlayer.currentTime - masterTime) > 0.25) {
+                            cueAudioPosition(audioPlayer, masterTime);
+                        }
                         updateAudioSyncStatus('PLAYING: Presentation Alias started');
                         audioPlayer.play().catch(function(err) {
                             updateAudioSyncStatus('BLOCKED: needs interaction');
@@ -165,7 +174,7 @@ function initializeSocketHandlers(){
                     break;
                 case 'seek':
                     updateAudioSyncStatus('SEEK: ' + Math.floor(audioControlMsgObject.AUDIOCONTROLTIME) + 's');
-                    audioPlayer.currentTime = audioControlMsgObject.AUDIOCONTROLTIME;
+                    cueAudioPosition(audioPlayer, audioControlMsgObject.AUDIOCONTROLTIME);
                     break;
                 case 'speed':
                     updateAudioSyncStatus('SPEED: ' + audioControlMsgObject.AUDIOCONTROLSPEED + 'x');
@@ -798,6 +807,27 @@ $('#seekaudiobutton').click(function(){
     }
     seekAudioSmoothly(audioPlayer, seconds);
 });
+// CUED POSITION - a browser that hasn't loaded the song yet (common before its first play) can drop a
+// seek, so remember the position and retry as the song loads, until the seek completes.
+let pendingAudioCue = null; // { songUrl, time }
+function cueAudioPosition(audioPlayer, time) {
+    pendingAudioCue = { songUrl: $('#jaemzwaredynamicaudiosource').attr('src'), time: time };
+    audioPlayer.preload = 'auto'; // load enough to be able to seek while paused
+    audioPlayer.currentTime = time;
+}
+function retryAudioCue() {
+    if(!pendingAudioCue || this.seeking) {
+        return;
+    }
+    // Song changed, or already in position: nothing left to do
+    if(pendingAudioCue.songUrl !== $('#jaemzwaredynamicaudiosource').attr('src') ||
+        Math.abs(this.currentTime - pendingAudioCue.time) <= 0.05) {
+        pendingAudioCue = null;
+        return;
+    }
+    this.currentTime = pendingAudioCue.time;
+}
+$('#jaemzwaredynamicaudioplayer').on('loadedmetadata loadeddata canplay playing', retryAudioCue);
 // ENABLE AUDIO SYNC - unlock audio playback for browser autoplay policy
 $('#enableaudiosync').click(function(){
     let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
@@ -806,6 +836,9 @@ $('#enableaudiosync').click(function(){
         // iOS Safari ignores JS volume changes entirely, so muted is required there regardless.
         let savedVolume = audioPlayer.volume;
         let savedMuted = audioPlayer.muted;
+        // Keep any position already cued by the Presentation Alias
+        let savedSongUrl = $('#jaemzwaredynamicaudiosource').attr('src');
+        let savedTime = pendingAudioCue && pendingAudioCue.songUrl === savedSongUrl ? pendingAudioCue.time : audioPlayer.currentTime;
         audioPlayer.muted = true;
         audioPlayer.volume = 0;
         audioPlayer.play().then(function() {
@@ -813,8 +846,12 @@ $('#enableaudiosync').click(function(){
             // Safari/WebKit can keep draining already-buffered audio out of the native decode
             // pipeline for a bit after pause() even though paused/currentTime report correctly
             // (Chrome doesn't have this). load() tears down and reinitializes that pipeline,
-            // which actually stops the output; it also resets currentTime to 0 as a side effect.
+            // which actually stops the output; it also resets currentTime to 0 as a side effect,
+            // so put the cued position back afterwards.
             audioPlayer.load();
+            if(savedTime > 0 && savedSongUrl === $('#jaemzwaredynamicaudiosource').attr('src')) {
+                cueAudioPosition(audioPlayer, savedTime);
+            }
             audioPlayer.volume = savedVolume;
             audioPlayer.muted = savedMuted;
             audioSyncEnabled = true; // Mark sync as enabled - non-master won't auto-advance
@@ -831,12 +868,17 @@ $('#enableaudiosync').click(function(){
 // AUDIO CONTROL SYNC - broadcast masteralias audio controls to all clients
 $('#jaemzwaredynamicaudioplayer').on('play', function(){
     // Presentation alias plays immediately and broadcasts; other clients follow.
-    emitAudioControl('play', {});
+    // The position lets a client that missed the cue start from the right spot.
+    emitAudioControl('play', { AUDIOCONTROLTIME: this.currentTime });
 });
 $('#jaemzwaredynamicaudioplayer').on('pause', function(){
     emitAudioControl('pause', {});
 });
 $('#jaemzwaredynamicaudioplayer').on('seeked', function(){
+    if(pendingAudioCue) {
+        pendingAudioCue = null; // a cued position finished applying: not a new seek, so don't broadcast it
+        return;
+    }
     emitAudioControl('seek', { AUDIOCONTROLTIME: this.currentTime });
 });
 $('#jaemzwaredynamicaudioplayer').on('ratechange', function(){
