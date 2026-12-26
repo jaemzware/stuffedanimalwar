@@ -655,6 +655,40 @@ $('#nextaudiotrack').click(function(){
     let currentFile = $('#selectsongs option:selected').attr("value");
     PlayNextTrack(currentFile);
 });
+// SEEK SECONDS - jump to a position in the current track. Only currentTime changes, so a playing
+// track keeps playing and a paused one stays paused. The 'seeked' event handles broadcasting.
+$('#seekseconds').on('input', function(){
+    let digitsOnly = this.value.replace(/[^0-9]/g, '').slice(0, 2);
+    if(this.value !== digitsOnly) {
+        this.value = digitsOnly;
+    }
+}).on('focus', function(){
+    this.select(); // so typing replaces the current value instead of being blocked by maxlength
+}).on('blur', function(){
+    if(this.value === '') {
+        this.value = '00';
+    }
+}).on('keydown', function(event){
+    if(event.key === 'Enter') {
+        event.preventDefault(); // Enter would otherwise submit the form and reload the page
+        $('#seekaudiobutton').click();
+    }
+});
+$('#seekaudiobutton').click(function(){
+    let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
+    let seconds = parseInt($('#seekseconds').val(), 10) || 0;
+    if(!audioPlayer) {
+        return;
+    }
+    // Past the end of the track: pause at the end. Stop just short of the exact end, because
+    // reaching it can fire 'ended' (here and on synced clients), which skips to the next track.
+    if(seconds >= audioPlayer.duration) {
+        audioPlayer.pause();
+        audioPlayer.currentTime = Math.max(0, audioPlayer.duration - 0.1);
+        return;
+    }
+    audioPlayer.currentTime = seconds;
+});
 // ENABLE AUDIO SYNC - unlock audio playback for browser autoplay policy
 $('#enableaudiosync').click(function(){
     let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
