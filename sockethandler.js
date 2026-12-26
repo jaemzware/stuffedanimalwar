@@ -655,22 +655,22 @@ $('#nextaudiotrack').click(function(){
     let currentFile = $('#selectsongs option:selected').attr("value");
     PlayNextTrack(currentFile);
 });
-// SECONDS PRECISION - jump to a second (0 to the track length) in the current track. A playing track
+// SECONDS PRECISION - jump to a second, to a tenth (0 to the track length), in the current track. A playing track
 // keeps playing and a paused one stays paused. The 'seeked' event handles broadcasting.
 let lastValidSeekSeconds = '00';
 let seekWarmer = null;      // hidden, muted, never played: loads the target spot ahead of the seek
 let seekWarmTimer = null;   // debounce while typing
 let pendingSeekTimer = null; // waiting for the target spot to load
 
-// Highest whole second in the current track, or null if the length isn't known (yet)
+// Length of the current track rounded down to a tenth of a second, or null if the length isn't known (yet)
 function getMaxSeekSeconds() {
     let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
-    return audioPlayer && Number.isFinite(audioPlayer.duration) ? Math.floor(audioPlayer.duration) : null;
+    return audioPlayer && Number.isFinite(audioPlayer.duration) ? Math.floor(audioPlayer.duration * 10) / 10 : null;
 }
 function updateSeekSecondsRange() {
     let max = getMaxSeekSeconds();
-    $('#seekseconds-label').text(max === null ? 'seconds' : '0-' + max + ' seconds');
-    if(max !== null && parseInt($('#seekseconds').val(), 10) > max) {
+    $('#seekseconds-label').text(max === null ? 'seconds' : '0-' + Math.floor(max) + ' seconds');
+    if(max !== null && parseFloat($('#seekseconds').val()) > max) {
         $('#seekseconds').val('00');
         lastValidSeekSeconds = '00';
     }
@@ -750,26 +750,29 @@ $('#jaemzwaredynamicaudioplayer').on('play pause timeupdate seeked loadedmetadat
 updateSeekSecondsRange(); // in case the length was known before these handlers were attached
 
 $('#seekseconds').on('input', function(){
-    let digitsOnly = this.value.replace(/[^0-9]/g, '');
+    // Digits with at most one decimal point and one digit after it (some keypads type a comma)
+    let cleaned = this.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+    let secondsText = cleaned.match(/^[0-9]*(\.[0-9]?)?/)[0];
     let max = getMaxSeekSeconds();
-    if(max !== null && parseInt(digitsOnly, 10) > max) {
-        digitsOnly = lastValidSeekSeconds; // past the track length is refused, keeping what was there before
+    if(max !== null && parseFloat(secondsText) > max) {
+        secondsText = lastValidSeekSeconds; // past the track length is refused, keeping what was there before
     }
-    lastValidSeekSeconds = digitsOnly;
-    if(this.value !== digitsOnly) {
-        this.value = digitsOnly;
+    lastValidSeekSeconds = secondsText;
+    if(this.value !== secondsText) {
+        this.value = secondsText;
     }
     // Start loading the target spot as soon as typing settles, before the button is pressed
     clearTimeout(seekWarmTimer);
-    if(digitsOnly !== '' && max !== null) {
+    let seconds = parseFloat(secondsText);
+    if(!isNaN(seconds) && max !== null) {
         seekWarmTimer = setTimeout(function() {
-            warmSeekPosition(document.getElementById('jaemzwaredynamicaudioplayer'), parseInt(digitsOnly, 10));
+            warmSeekPosition(document.getElementById('jaemzwaredynamicaudioplayer'), seconds);
         }, 250);
     }
 }).on('focus', function(){
     this.select(); // so typing replaces the current value
 }).on('blur', function(){
-    if(this.value === '') {
+    if(isNaN(parseFloat(this.value))) { // empty, or just a decimal point
         this.value = '00';
         lastValidSeekSeconds = '00';
     }
@@ -781,7 +784,7 @@ $('#seekseconds').on('input', function(){
 });
 $('#seekaudiobutton').click(function(){
     let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
-    let seconds = parseInt($('#seekseconds').val(), 10) || 0;
+    let seconds = parseFloat($('#seekseconds').val()) || 0;
     if(!audioPlayer) {
         return;
     }

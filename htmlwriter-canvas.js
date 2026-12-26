@@ -364,7 +364,7 @@ function writeAudioFromJson(mediaObject){
                     document.write("<label for='seekseconds' id='seekseconds-label' class='seek-seconds-label'>seconds</label>");
                     document.write("<span id='currentseconds-label' class='current-seconds-label'>0.0</span>");
                     document.write("</div>");
-                    document.write("<input type='text' id='seekseconds' class='action-button seek-seconds-input' value='00' inputmode='numeric' autocomplete='off'>");
+                    document.write("<input type='text' id='seekseconds' class='action-button seek-seconds-input' value='00' inputmode='decimal' autocomplete='off'>");
                     document.write("</div>");
                     document.write("<button type='button' id='seekaudiobutton' class='action-button secondary-button'>Seconds Precision</button>");
 
