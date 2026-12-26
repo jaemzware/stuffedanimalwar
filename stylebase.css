@@ -527,6 +527,44 @@ div.seattlenativelinks{
     white-space: nowrap;
 }
 
+/* Keeps the range label and seconds box together when the row wraps */
+.seek-seconds-group {
+    display: flex;
+    align-items: center;
+    gap: inherit;
+}
+
+.seek-seconds-labels {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.2;
+}
+
+.current-seconds-label {
+    font-size: 11px;
+    color: #ccccff;
+    font-variant-numeric: tabular-nums; /* same-width digits so the count doesn't jitter */
+}
+
+.seek-seconds-label {
+    font-size: 13px;
+    color: #ccccff;
+    white-space: nowrap;
+}
+
+/* Shares .action-button so its height always matches the buttons beside it */
+.action-button.seek-seconds-input {
+    width: calc(6ch + 26px);
+    padding-left: 10px;
+    padding-right: 10px;
+    margin: 0;
+    background: rgba(255, 255, 255, 0.9);
+    color: #1a1a2e;
+    text-align: center;
+    cursor: text;
+}
+
 /* VIDEO PLAYER STYLES */
 .video-content {
     display: flex;

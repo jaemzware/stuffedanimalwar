@@ -655,6 +655,149 @@ $('#nextaudiotrack').click(function(){
     let currentFile = $('#selectsongs option:selected').attr("value");
     PlayNextTrack(currentFile);
 });
+// SECONDS PRECISION - jump to a second, to a tenth (0 to the track length), in the current track. A playing track
+// keeps playing and a paused one stays paused. The 'seeked' event handles broadcasting.
+let lastValidSeekSeconds = '00';
+let seekWarmer = null;      // hidden, muted, never played: loads the target spot ahead of the seek
+let seekWarmTimer = null;   // debounce while typing
+let pendingSeekTimer = null; // waiting for the target spot to load
+
+// Length of the current track rounded down to a tenth of a second, or null if the length isn't known (yet)
+function getMaxSeekSeconds() {
+    let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
+    return audioPlayer && Number.isFinite(audioPlayer.duration) ? Math.floor(audioPlayer.duration * 10) / 10 : null;
+}
+function updateSeekSecondsRange() {
+    let max = getMaxSeekSeconds();
+    $('#seekseconds-label').text(max === null ? 'seconds' : '0-' + Math.floor(max) + ' seconds');
+    if(max !== null && parseFloat($('#seekseconds').val()) > max) {
+        $('#seekseconds').val('00');
+        lastValidSeekSeconds = '00';
+    }
+}
+function isAudioBufferedAt(audioPlayer, time) {
+    for(let i = 0; i < audioPlayer.buffered.length; i++) {
+        if(audioPlayer.buffered.start(i) <= time &&
+            audioPlayer.buffered.end(i) >= Math.min(time + 1, audioPlayer.duration - 0.1)) {
+            return true;
+        }
+    }
+    return false;
+}
+// Load the audio around a position in the hidden player, so the browser already has it when the
+// real player seeks there
+function warmSeekPosition(audioPlayer, time) {
+    if(!audioPlayer.currentSrc || isAudioBufferedAt(audioPlayer, time)) {
+        return;
+    }
+    if(!seekWarmer) {
+        seekWarmer = new Audio();
+        seekWarmer.muted = true;
+        seekWarmer.preload = 'auto';
+    }
+    if(seekWarmer.src !== audioPlayer.currentSrc) {
+        seekWarmer.src = audioPlayer.currentSrc;
+    }
+    if(Math.abs(seekWarmer.currentTime - time) > 0.05) {
+        seekWarmer.currentTime = time;
+    }
+}
+function cancelPendingSeek() {
+    clearInterval(pendingSeekTimer);
+    clearTimeout(seekWarmTimer);
+}
+// Seek a playing track without a silent gap: it keeps playing where it is until the target spot
+// has loaded, then jumps. Gives up waiting after 800ms and seeks anyway.
+function seekAudioSmoothly(audioPlayer, time) {
+    cancelPendingSeek();
+    if(audioPlayer.paused || isAudioBufferedAt(audioPlayer, time)) {
+        audioPlayer.currentTime = time;
+        return;
+    }
+    warmSeekPosition(audioPlayer, time);
+    let giveUpAt = Date.now() + 800;
+    pendingSeekTimer = setInterval(function() {
+        let warmed = seekWarmer && !seekWarmer.seeking && seekWarmer.readyState >= 3 &&
+            Math.abs(seekWarmer.currentTime - time) <= 0.05;
+        if(warmed || audioPlayer.paused || Date.now() >= giveUpAt) {
+            clearInterval(pendingSeekTimer);
+            audioPlayer.currentTime = time;
+        }
+    }, 25);
+}
+$('#jaemzwaredynamicaudioplayer').on('loadedmetadata durationchange emptied', updateSeekSecondsRange);
+$('#jaemzwaredynamicaudioplayer').on('emptied', cancelPendingSeek); // track changed: drop the old seek
+// Current position in the track to a tenth of a second, shown under the range label.
+// 'timeupdate' only fires about 4 times a second, so refresh every screen frame while playing.
+let currentSecondsFrame = null;
+function showCurrentSeconds() {
+    let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
+    let label = document.getElementById('currentseconds-label');
+    if(!audioPlayer || !label) {
+        return;
+    }
+    // Round down, so it never shows a tenth that hasn't been reached yet
+    let text = (Math.floor(audioPlayer.currentTime * 10) / 10).toFixed(1);
+    if(label.textContent !== text) {
+        label.textContent = text;
+    }
+    cancelAnimationFrame(currentSecondsFrame);
+    if(!audioPlayer.paused) {
+        currentSecondsFrame = requestAnimationFrame(showCurrentSeconds);
+    }
+}
+$('#jaemzwaredynamicaudioplayer').on('play pause timeupdate seeked loadedmetadata emptied', showCurrentSeconds);
+updateSeekSecondsRange(); // in case the length was known before these handlers were attached
+
+$('#seekseconds').on('input', function(){
+    // Digits with at most one decimal point and one digit after it (some keypads type a comma)
+    let cleaned = this.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+    let secondsText = cleaned.match(/^[0-9]*(\.[0-9]?)?/)[0];
+    let max = getMaxSeekSeconds();
+    if(max !== null && parseFloat(secondsText) > max) {
+        secondsText = lastValidSeekSeconds; // past the track length is refused, keeping what was there before
+    }
+    lastValidSeekSeconds = secondsText;
+    if(this.value !== secondsText) {
+        this.value = secondsText;
+    }
+    // Start loading the target spot as soon as typing settles, before the button is pressed
+    clearTimeout(seekWarmTimer);
+    let seconds = parseFloat(secondsText);
+    if(!isNaN(seconds) && max !== null) {
+        seekWarmTimer = setTimeout(function() {
+            warmSeekPosition(document.getElementById('jaemzwaredynamicaudioplayer'), seconds);
+        }, 250);
+    }
+}).on('focus', function(){
+    this.select(); // so typing replaces the current value
+}).on('blur', function(){
+    if(isNaN(parseFloat(this.value))) { // empty, or just a decimal point
+        this.value = '00';
+        lastValidSeekSeconds = '00';
+    }
+}).on('keydown', function(event){
+    if(event.key === 'Enter') {
+        event.preventDefault(); // Enter would otherwise submit the form and reload the page
+        $('#seekaudiobutton').click();
+    }
+});
+$('#seekaudiobutton').click(function(){
+    let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
+    let seconds = parseFloat($('#seekseconds').val()) || 0;
+    if(!audioPlayer) {
+        return;
+    }
+    // At the end of the track: pause there. Stop just short of the exact end, because
+    // reaching it can fire 'ended' (here and on synced clients), which skips to the next track.
+    if(seconds >= audioPlayer.duration) {
+        cancelPendingSeek();
+        audioPlayer.pause();
+        audioPlayer.currentTime = Math.max(0, audioPlayer.duration - 0.1);
+        return;
+    }
+    seekAudioSmoothly(audioPlayer, seconds);
+});
 // ENABLE AUDIO SYNC - unlock audio playback for browser autoplay policy
 $('#enableaudiosync').click(function(){
     let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
