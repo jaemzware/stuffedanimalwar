@@ -727,6 +727,26 @@ function seekAudioSmoothly(audioPlayer, time) {
 }
 $('#jaemzwaredynamicaudioplayer').on('loadedmetadata durationchange emptied', updateSeekSecondsRange);
 $('#jaemzwaredynamicaudioplayer').on('emptied', cancelPendingSeek); // track changed: drop the old seek
+// Current position in the track to a tenth of a second, shown under the range label.
+// 'timeupdate' only fires about 4 times a second, so refresh every screen frame while playing.
+let currentSecondsFrame = null;
+function showCurrentSeconds() {
+    let audioPlayer = document.getElementById('jaemzwaredynamicaudioplayer');
+    let label = document.getElementById('currentseconds-label');
+    if(!audioPlayer || !label) {
+        return;
+    }
+    // Round down, so it never shows a tenth that hasn't been reached yet
+    let text = (Math.floor(audioPlayer.currentTime * 10) / 10).toFixed(1);
+    if(label.textContent !== text) {
+        label.textContent = text;
+    }
+    cancelAnimationFrame(currentSecondsFrame);
+    if(!audioPlayer.paused) {
+        currentSecondsFrame = requestAnimationFrame(showCurrentSeconds);
+    }
+}
+$('#jaemzwaredynamicaudioplayer').on('play pause timeupdate seeked loadedmetadata emptied', showCurrentSeconds);
 updateSeekSecondsRange(); // in case the length was known before these handlers were attached
 
 $('#seekseconds').on('input', function(){

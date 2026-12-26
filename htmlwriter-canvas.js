@@ -360,7 +360,10 @@ function writeAudioFromJson(mediaObject){
                     document.write("<button type='button' id='enableaudiosync' class='action-button primary-button' tabindex='2'>Enable Audio Sync</button>");
                     // Seek to a seconds position in the track (label shows the allowed range once the length is known)
                     document.write("<div class='seek-seconds-group'>");
+                    document.write("<div class='seek-seconds-labels'>");
                     document.write("<label for='seekseconds' id='seekseconds-label' class='seek-seconds-label'>seconds</label>");
+                    document.write("<span id='currentseconds-label' class='current-seconds-label'>0.0</span>");
+                    document.write("</div>");
                     document.write("<input type='text' id='seekseconds' class='action-button seek-seconds-input' value='00' inputmode='numeric' autocomplete='off'>");
                     document.write("</div>");
                     document.write("<button type='button' id='seekaudiobutton' class='action-button secondary-button'>Seconds Precision</button>");
