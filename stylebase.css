@@ -527,9 +527,22 @@ div.seattlenativelinks{
     white-space: nowrap;
 }
 
+/* Keeps the range label and seconds box together when the row wraps */
+.seek-seconds-group {
+    display: flex;
+    align-items: center;
+    gap: inherit;
+}
+
+.seek-seconds-label {
+    font-size: 13px;
+    color: #ccccff;
+    white-space: nowrap;
+}
+
 /* Shares .action-button so its height always matches the buttons beside it */
 .action-button.seek-seconds-input {
-    width: calc(2ch + 24px);
+    width: calc(4ch + 26px);
     padding-left: 10px;
     padding-right: 10px;
     margin: 0;

@@ -358,8 +358,11 @@ function writeAudioFromJson(mediaObject){
                 //previous and next buttons with metadata display
                 document.write("<div class='audio-controls-container'>");
                     document.write("<button type='button' id='enableaudiosync' class='action-button primary-button' tabindex='2'>Enable Audio Sync</button>");
-                    // Seek to a seconds position (00-59) within the current minute of the track
-                    document.write("<input type='text' id='seekseconds' class='action-button seek-seconds-input' value='00' maxlength='2' inputmode='numeric' autocomplete='off' aria-label='Seconds within the current minute'>");
+                    // Seek to a seconds position in the track (label shows the allowed range once the length is known)
+                    document.write("<div class='seek-seconds-group'>");
+                    document.write("<label for='seekseconds' id='seekseconds-label' class='seek-seconds-label'>seconds</label>");
+                    document.write("<input type='text' id='seekseconds' class='action-button seek-seconds-input' value='00' inputmode='numeric' autocomplete='off'>");
+                    document.write("</div>");
                     document.write("<button type='button' id='seekaudiobutton' class='action-button secondary-button'>Seconds Precision</button>");
 
                     document.write("<button type='button' id='nextaudiotrack' class='action-button secondary-button next-track-button'>Next Track</button>");
