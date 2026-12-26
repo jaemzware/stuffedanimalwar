@@ -655,10 +655,16 @@ $('#nextaudiotrack').click(function(){
     let currentFile = $('#selectsongs option:selected').attr("value");
     PlayNextTrack(currentFile);
 });
-// SEEK SECONDS - jump to a position in the current track. Only currentTime changes, so a playing
+// SECONDS PRECISION - jump to that second (00-59) within the current minute of the track,
+// e.g. 45 while at 2:10 goes to 2:45. Only currentTime changes, so a playing
 // track keeps playing and a paused one stays paused. The 'seeked' event handles broadcasting.
+let lastValidSeekSeconds = '00';
 $('#seekseconds').on('input', function(){
     let digitsOnly = this.value.replace(/[^0-9]/g, '').slice(0, 2);
+    if(parseInt(digitsOnly, 10) > 59) {
+        digitsOnly = lastValidSeekSeconds; // over 59 is refused, keeping what was there before
+    }
+    lastValidSeekSeconds = digitsOnly;
     if(this.value !== digitsOnly) {
         this.value = digitsOnly;
     }
@@ -667,6 +673,7 @@ $('#seekseconds').on('input', function(){
 }).on('blur', function(){
     if(this.value === '') {
         this.value = '00';
+        lastValidSeekSeconds = '00';
     }
 }).on('keydown', function(event){
     if(event.key === 'Enter') {
@@ -680,14 +687,15 @@ $('#seekaudiobutton').click(function(){
     if(!audioPlayer) {
         return;
     }
+    let targetTime = Math.floor(audioPlayer.currentTime / 60) * 60 + seconds;
     // Past the end of the track: pause at the end. Stop just short of the exact end, because
     // reaching it can fire 'ended' (here and on synced clients), which skips to the next track.
-    if(seconds >= audioPlayer.duration) {
+    if(targetTime >= audioPlayer.duration) {
         audioPlayer.pause();
         audioPlayer.currentTime = Math.max(0, audioPlayer.duration - 0.1);
         return;
     }
-    audioPlayer.currentTime = seconds;
+    audioPlayer.currentTime = targetTime;
 });
 // ENABLE AUDIO SYNC - unlock audio playback for browser autoplay policy
 $('#enableaudiosync').click(function(){
